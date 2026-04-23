@@ -1,0 +1,220 @@
+# {{ cookiecutter.project_name }}
+
+{{ cookiecutter.description }}
+
+## Quickstart
+
+```bash
+# Copy and configure environment
+cp .env.example .env
+# Edit .env with your Vertex AI configuration
+
+# Install dependencies
+uv sync
+
+# Run the CLI
+uv run {{ cookiecutter.cli_name }} --help
+
+# Run the example multi-agent pipeline
+uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0"
+```
+
+## Configuration
+
+Configuration is managed via environment variables (or a `.env` file). See `.env.example` for all available settings.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `{{ cookiecutter.package_name | upper }}_MODEL_NAME` | Primary model | `claude-sonnet-4-6` |
+| `{{ cookiecutter.package_name | upper }}_FLASH_MODEL_NAME` | Fast/cheap model | `claude-haiku-4-5-20251001` |
+| `{{ cookiecutter.package_name | upper }}_VERTEX_PROJECT_ID` | GCP project ID for Vertex AI | — |
+| `{{ cookiecutter.package_name | upper }}_VERTEX_REGION` | Vertex AI region | `us-east5` |
+| `{{ cookiecutter.package_name | upper }}_APP_DIR` | Data directory | `~/.{{ cookiecutter.package_name }}` |
+
+## Development
+
+```bash
+make lint        # Run ruff linter
+make format      # Auto-format with ruff
+make typecheck   # Run basedpyright
+make test        # Run unit tests
+make check       # Run lint + typecheck + test
+```
+
+## Project Structure
+
+```
+src/{{ cookiecutter.package_name }}/
+├── cli.py              # Click CLI entry points
+├── config.py           # Vertex AI settings and model configuration
+├── pipeline.py         # run_with_retries, run_agent helpers
+├── capabilities.py     # Tool logging, context management
+├── agents/             # One module per agent; default home for agent-local deps/models/tools
+├── models/             # Shared pipeline inputs and cross-agent domain models
+├── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
+└── stages/             # Pipeline stage functions
+```
+
+## Example Workflow
+
+The generated example is intentionally multi-agent:
+
+```text
+agents/discovery_agent.py      # First pass: collects discovery notes
+agents/planning_agent.py       # Second pass: turns notes into plan items
+models/example_workflow.py     # Shared handoff models used by both agents
+stages/example.py              # Orchestrates the two-agent workflow
+```
+
+This demonstrates the core extraction rule in real code:
+
+- `DiscoveryDeps` stays local to `discovery_agent.py`.
+- `PlanningDeps` stays local to `planning_agent.py`.
+- `DiscoveryNote` and `PlanItem` live in `models/` because they cross the
+  agent boundary.
+
+## Exposing MCP Tools
+
+The template ships `FilteredMCPServerStdio` for MCP servers that need two extra
+controls before they are exposed to agents:
+
+- `allowed=frozenset({...})` limits the tool surface area.
+- `quiet=True` suppresses noisy MCP stderr in normal runs.
+
+Define MCP servers at module scope in `src/{{ cookiecutter.package_name }}/toolsets/mcp.py`,
+then export either a single server or a `CombinedToolset` that groups several
+read-only servers together.
+
+```python
+import os
+from pathlib import Path
+
+from pydantic_ai.toolsets.combined import CombinedToolset
+
+from {{ cookiecutter.package_name }}.toolsets import FilteredMCPServerStdio
+
+_ENV = dict(os.environ)
+_HOME = Path.home()
+
+_jira_read_server = FilteredMCPServerStdio(
+    command="uv",
+    args=[
+        "run",
+        "--with",
+        "jira>=3.10.0",
+        f"{_HOME}/.helix/jira-mcp-server/server.py",
+    ],
+    tool_prefix="jira",
+    env=_ENV,
+    allowed=frozenset(
+        {
+            "get_jira_issue",
+            "search_jira_issues",
+            "get_jira_comments",
+        }
+    ),
+)
+
+_jira_write_server = FilteredMCPServerStdio(
+    command="uv",
+    args=[
+        "run",
+        "--with",
+        "jira>=3.10.0",
+        f"{_HOME}/.helix/jira-mcp-server/server.py",
+    ],
+    tool_prefix="jira",
+    env=_ENV,
+    allowed=frozenset({"create_jira_issue"}),
+)
+
+readonly_mcp_toolset: CombinedToolset[object] = CombinedToolset(
+    toolsets=[_jira_read_server]
+)
+write_mcp_toolset: FilteredMCPServerStdio = _jira_write_server
+```
+
+Attach the exported toolset directly to read-only agents. For write-capable MCP
+tools, require approval at the agent boundary instead of exposing them raw.
+
+```python
+from pydantic_ai import Agent
+
+from {{ cookiecutter.package_name }}.toolsets.browsing import browsing_toolset
+from {{ cookiecutter.package_name }}.toolsets.mcp import (
+    readonly_mcp_toolset,
+    write_mcp_toolset,
+)
+
+research_agent = Agent(
+    ...,
+    toolsets=[browsing_toolset, readonly_mcp_toolset],
+)
+
+filing_agent = Agent(
+    ...,
+    toolsets=[write_mcp_toolset.approval_required()],
+)
+```
+
+- `tool_prefix` keeps tool names unique across servers. A Jira server with
+  `tool_prefix="jira"` exposes `jira_get_jira_issue`.
+- `allowed` entries use the base tool names without the prefix. Allow
+  `"get_jira_issue"`, not `"jira_get_jira_issue"`.
+- Leave `quiet=True` in normal use. Set `quiet=False` only while debugging MCP
+  startup or stderr output.
+
+## Adding a New Agent
+
+Start local. Extract on second use.
+
+1. Create a new module in `agents/` and define the agent singleton there.
+2. Put that agent's private deps dataclass and `@agent.tool` functions in the same module by default.
+3. Keep helper models local too, unless another agent or stage consumes them.
+4. Promote types into `models/` only when another agent or stage needs them.
+5. Promote tools into `toolsets/` only when another agent reuses them.
+6. Keep `toolsets/` for base tools (`FunctionToolset[object]`) and genuinely shared toolsets.
+7. Orchestrate agent handoffs in `stages/`, then wire the stage into `cli.py`.
+
+## Extraction Guide
+
+| If this code is... | Keep it in... | Why |
+|--------------------|---------------|-----|
+| Used by one agent only | `agents/<agent_name>.py` | Preserve ownership and local context |
+| Used by another agent or a stage | `models/` | It is now a shared contract |
+| A deps-aware tool reused by multiple agents | `toolsets/` | It is now a shared capability |
+| Deps-agnostic and broadly useful | Base `FunctionToolset[object]` | Any agent can use it safely |
+
+Do not extract just for tidiness. Extract when another consumer actually needs the code.
+
+## Extraction Example
+
+Start here:
+
+```text
+agents/research_agent.py
+  - research_agent
+  - ResearchDeps
+  - SourceNote
+  - @research_agent.tool fetch_repo_file
+```
+
+Later, `review_agent` also needs `SourceNote` and the same repo-file lookup behavior. Extract only the shared pieces:
+
+```text
+models/source_note.py
+  - SourceNote
+
+toolsets/repo_tools.py
+  - fetch_repo_file_toolset
+
+agents/research_agent.py
+  - research_agent
+  - ResearchDeps
+
+agents/review_agent.py
+  - review_agent
+  - ReviewDeps
+```
+
+`ResearchDeps` stays with `research_agent` unless another consumer needs that exact deps shape.

@@ -1,0 +1,8 @@
+{
+  "project_name": "My Agent Pipeline",
+  "project_slug": "{{ cookiecutter.project_name | lower | replace(' ', '-') | replace('_', '-') }}",
+  "package_name": "{{ cookiecutter.project_slug | replace('-', '_') }}",
+  "cli_name": "{{ cookiecutter.project_slug }}",
+  "author_name": "Your Name",
+  "description": "A Pydantic AI agent pipeline"
+}
