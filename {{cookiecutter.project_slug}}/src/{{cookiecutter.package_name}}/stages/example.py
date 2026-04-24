@@ -13,7 +13,10 @@ async def run_example(pipeline_input: PipelineInput) -> ExampleWorkflowResult:
     """Run the example multi-agent workflow."""
     discovery_deps = await run_agent(
         discovery_agent,
-        lambda: DiscoveryDeps(pipeline_input=pipeline_input),
+        lambda: DiscoveryDeps(
+            pipeline_input=pipeline_input,
+            workspace_dir=pipeline_input.workspace_dir,
+        ),
         "Create a concrete discovery handoff for a downstream planning agent.",
         usage_limits=UsageLimits(request_limit=75),
         label="Discovery",

@@ -31,9 +31,19 @@ def _render_example_summary(result: ExampleWorkflowResult) -> None:
 @cli.command()
 @click.option("--product", required=True, help="Product name to analyze")
 @click.option("--version", required=True, help="Product version")
-def example(product: str, version: str) -> None:
+@click.option(
+    "--workspace-dir",
+    default=".",
+    show_default=True,
+    help="Workspace root for local browsing and repository tools",
+)
+def example(product: str, version: str, workspace_dir: str) -> None:
     """Run the example multi-agent workflow."""
-    pipeline_input = PipelineInput(product=product, version=version)
+    pipeline_input = PipelineInput(
+        product=product,
+        version=version,
+        workspace_dir=workspace_dir,
+    )
     try:
         result = asyncio.run(run_example(pipeline_input))
     except Exception as e:
@@ -45,11 +55,21 @@ def example(product: str, version: str) -> None:
 @cli.command()
 @click.option("--product", required=True, help="Product name to analyze")
 @click.option("--version", required=True, help="Product version")
-def run(product: str, version: str) -> None:
+@click.option(
+    "--workspace-dir",
+    default=".",
+    show_default=True,
+    help="Workspace root for local browsing and repository tools",
+)
+def run(product: str, version: str, workspace_dir: str) -> None:
     """Run the full pipeline."""
 
     async def _pipeline() -> None:
-        pipeline_input = PipelineInput(product=product, version=version)
+        pipeline_input = PipelineInput(
+            product=product,
+            version=version,
+            workspace_dir=workspace_dir,
+        )
         result = await run_example(pipeline_input)
         console.print(
             f"[dim]Example workflow: {len(result.discovery_notes)} discovery notes, "

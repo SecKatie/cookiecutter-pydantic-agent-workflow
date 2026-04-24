@@ -16,7 +16,7 @@ uv sync
 uv run {{ cookiecutter.cli_name }} --help
 
 # Run the example multi-agent pipeline
-uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0"
+uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0" --workspace-dir .
 ```
 
 ## Configuration
@@ -72,6 +72,16 @@ This demonstrates the core extraction rule in real code:
 - `PlanningDeps` stays local to `planning_agent.py`.
 - `DiscoveryNote` and `PlanItem` live in `models/` because they cross the
   agent boundary.
+
+## Workspace-Aware Toolsets
+
+The template ships local browse and repository toolsets that resolve paths
+relative to a workspace root:
+
+- `BaseDeps.workspace_dir` is the shared contract for toolsets that need local filesystem context.
+- `PipelineInput.workspace_dir` lets stages and CLIs pass that workspace through explicitly.
+- `browsing_toolset` resolves `read_file`, `list_directory`, `find_files`, and `search_code` paths relative to the workspace.
+- `repo_toolset` clones repositories into that same workspace and can list refs or switch checkouts later in the run.
 
 ## Exposing MCP Tools
 
@@ -218,3 +228,7 @@ agents/review_agent.py
 ```
 
 `ResearchDeps` stays with `research_agent` unless another consumer needs that exact deps shape.
+
+## License
+
+Apache-2.0. See `LICENSE`.

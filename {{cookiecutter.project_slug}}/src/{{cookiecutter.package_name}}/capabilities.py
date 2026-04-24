@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, override
+from typing import Any
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -19,7 +19,6 @@ class ToolLogging(AbstractCapability[object]):
     console: Console = field(default_factory=Console)
     truncate: int = 80
 
-    @override
     async def before_tool_execute(
         self,
         ctx: RunContext[object],

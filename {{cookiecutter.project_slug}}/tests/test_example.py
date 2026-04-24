@@ -48,6 +48,7 @@ def planning_deps(
 def test_discovery_deps_initialization(discovery_deps: DiscoveryDeps) -> None:
     assert discovery_deps.notes == {}
     assert discovery_deps.pipeline_input.product == "TestProduct"
+    assert discovery_deps.workspace_dir == "."
 
 
 def test_planning_deps_initialization(planning_deps: PlanningDeps) -> None:
@@ -99,6 +100,7 @@ def test_pipeline_input() -> None:
     inp = PipelineInput(product="MyApp", version="2.0")
     assert inp.product == "MyApp"
     assert inp.version == "2.0"
+    assert inp.workspace_dir == "."
 
 
 @pytest.mark.integration

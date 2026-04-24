@@ -1,26 +1,43 @@
+"""Browsing toolset for navigating cloned repositories and local files."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic_ai import FunctionToolset
+from pydantic_ai import FunctionToolset, RunContext
 
-browsing_toolset: FunctionToolset[object] = FunctionToolset(
+from ..models.base_deps import BaseDeps
+
+browsing_toolset: FunctionToolset[BaseDeps] = FunctionToolset(
     instructions=(
         "Use `list_directory`, `find_files`, `read_file`, and `search_code` "
-        "to explore cloned repositories and local files."
+        "to explore cloned repositories and local files. "
+        "Paths are relative to the workspace directory."
     ),
 )
 
 
-@browsing_toolset.tool_plain
+def _resolve_path(ctx: RunContext[BaseDeps], path: str) -> Path:
+    """Resolve path relative to the workspace, with fallback to absolute paths."""
+    base = Path(ctx.deps.workspace_dir or ".")
+    resolved = (base / path).resolve()
+    try:
+        resolved.relative_to(base.resolve())
+        return resolved
+    except ValueError:
+        return Path(path)
+
+
+@browsing_toolset.tool
 async def read_file(
+    ctx: RunContext[BaseDeps],
     path: str,
     start_line: int | None = None,
     end_line: int | None = None,
     max_chars: int = 50_000,
 ) -> str:
     """Read a text file with optional line ranges and bounded output."""
-    p = Path(path)
+    p = _resolve_path(ctx, path)
     if not p.is_file():
         return f"Error: {path} is not a file"
     text = p.read_text(errors="replace")
@@ -35,19 +52,21 @@ async def read_file(
     return content
 
 
-@browsing_toolset.tool_plain
-async def list_directory(path: str) -> list[str]:
+@browsing_toolset.tool
+async def list_directory(ctx: RunContext[BaseDeps], path: str) -> list[str]:
     """List files and subdirectories at a path."""
-    p = Path(path)
+    p = _resolve_path(ctx, path)
     if not p.is_dir():
         return [f"Error: {path} is not a directory"]
     return sorted(entry.name + ("/" if entry.is_dir() else "") for entry in p.iterdir())
 
 
-@browsing_toolset.tool_plain
-async def find_files(path: str, pattern: str, max_results: int = 100) -> list[str]:
+@browsing_toolset.tool
+async def find_files(
+    ctx: RunContext[BaseDeps], path: str, pattern: str, max_results: int = 100
+) -> list[str]:
     """Find files matching a glob pattern under a directory."""
-    p = Path(path)
+    p = _resolve_path(ctx, path)
     if not p.is_dir():
         return [f"Error: {path} is not a directory"]
     results: list[str] = []
@@ -58,10 +77,12 @@ async def find_files(path: str, pattern: str, max_results: int = 100) -> list[st
     return results
 
 
-@browsing_toolset.tool_plain
-async def search_code(path: str, query: str, max_results: int = 50) -> list[str]:
+@browsing_toolset.tool
+async def search_code(
+    ctx: RunContext[BaseDeps], path: str, query: str, max_results: int = 50
+) -> list[str]:
     """Search for a string in files under a directory. Returns matching lines with file paths."""
-    p = Path(path)
+    p = _resolve_path(ctx, path)
     if not p.is_dir():
         return [f"Error: {path} is not a directory"]
     results: list[str] = []

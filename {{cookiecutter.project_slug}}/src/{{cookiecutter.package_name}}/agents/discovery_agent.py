@@ -7,13 +7,15 @@ from pydantic_ai import Agent, RunContext
 
 from ..capabilities import default_capabilities
 from ..config import get_model
+from ..models.base_deps import BaseDeps
 from ..models.example_workflow import DiscoveryNote
 from ..models.inputs import PipelineInput
 from ..toolsets.browsing import browsing_toolset
+from ..toolsets.repo import repo_toolset
 
 
 @dataclass
-class DiscoveryDeps:
+class DiscoveryDeps(BaseDeps):
     # Read-only inputs
     pipeline_input: PipelineInput
 
@@ -30,9 +32,10 @@ Capture the most important workstreams, risks, or open questions for this run.
 
 # Workflow
 1. Identify 3-5 workstreams or investigation areas.
-2. Use `record_note` to capture each discovery note.
-3. Make every note specific enough that a downstream planning agent can act on it.
-4. Use `list_notes` to review the current state before you finish.
+2. Use the browsing or repo tools when local source context would sharpen the handoff.
+3. Use `record_note` to capture each discovery note.
+4. Make every note specific enough that a downstream planning agent can act on it.
+5. Use `list_notes` to review the current state before you finish.
 
 # Discovery Note Fields
 - id: short stable identifier such as "scope-auth"
@@ -48,7 +51,7 @@ discovery_agent: Agent[DiscoveryDeps, str] = Agent(
     deps_type=DiscoveryDeps,
     output_type=str,
     instructions=SYSTEM_PROMPT,
-    toolsets=[browsing_toolset],
+    toolsets=[browsing_toolset, repo_toolset],
     capabilities=[default_capabilities],
 )
 
@@ -59,6 +62,7 @@ def inject_context(ctx: RunContext[DiscoveryDeps]) -> str:
     inp = ctx.deps.pipeline_input
     return (
         f"# Product: {inp.product} (version {inp.version})\n"
+        f"# Workspace: {ctx.deps.workspace_dir}\n"
         "Capture a small, concrete discovery set that a planning agent can turn "
         "into an execution plan."
     )
