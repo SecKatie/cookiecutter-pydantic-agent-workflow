@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import pytest
-from dbos import SetWorkflowID
 from pydantic import ValidationError
 
-from {{ cookiecutter.package_name }}.agents.discovery_agent import DiscoveryDeps
-from {{ cookiecutter.package_name }}.agents.planning_agent import PlanningDeps
-from {{ cookiecutter.package_name }}.models.example_workflow import (
+from {{ cookiecutter.package_name }}.example_discover_agent import (
+    DiscoveryDeps,
     DiscoveryNote,
     DiscoveryOutput,
+)
+from {{ cookiecutter.package_name }}.example_models import (
     ExampleWorkflowResult,
+)
+from {{ cookiecutter.package_name }}.example_planner_agent import (
     PlanItem,
+    PlanningDeps,
     PlanningOutput,
 )
 from {{ cookiecutter.package_name }}.models.inputs import PipelineInput
@@ -163,17 +166,9 @@ async def test_example_workflow_integration() -> None:
     Requires API credentials. Run with: pytest -m integration
     """
     from {{ cookiecutter.package_name }}.dbos_runtime import launch_dbos
-    from {{ cookiecutter.package_name }}.workflows import (
-        DurableRunRequest,
-        durable_run_id,
-        run_example_workflow,
-    )
+    from {{ cookiecutter.package_name }}.workflows import run_example_workflow
 
-    request = DurableRunRequest(
-        pipeline_input=PipelineInput(product="TestApp", version="1.0")
-    )
     launch_dbos()
-    with SetWorkflowID(durable_run_id(request)):
-        result = await run_example_workflow(request)
-    assert result.result.discovery_notes
-    assert result.result.plan_items
+    result = await run_example_workflow(PipelineInput(product="TestApp", version="1.0"))
+    assert result.discovery_notes
+    assert result.plan_items

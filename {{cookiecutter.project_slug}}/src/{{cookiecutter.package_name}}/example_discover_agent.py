@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 from pydantic_ai import Agent, RunContext
 
-from ..capabilities import default_capabilities
-from ..config import get_model
-from ..models.agent_deps import DiscoveryDeps
-from ..models.example_workflow import DiscoveryOutput
-from ..toolsets.browsing import browsing_toolset
-from ..toolsets.repo import repo_toolset
+from .capabilities import default_capabilities
+from .config import get_model
+from .models.base_deps import BaseDeps
+from .models.inputs import PipelineInput
+from .toolsets.browsing import browsing_toolset
+from .toolsets.repo import repo_toolset
 
-SYSTEM_PROMPT = """\
+DISCOVERY_SYSTEM_PROMPT = """\
 You are the discovery agent for {{ cookiecutter.project_name }}.
 
 # Mission
@@ -32,19 +36,47 @@ Capture the most important workstreams, risks, or open questions for this run.
 - open_question: optional unresolved question that should shape planning
 """
 
+
+class DiscoveryNote(BaseModel):
+    id: str
+    area: str
+    summary: str
+    importance: Literal["low", "medium", "high"]
+    suggested_owner: str
+    open_question: str | None = None
+
+
+class DiscoveryOutput(BaseModel):
+    notes: list[DiscoveryNote] = Field(default_factory=list, min_length=1)
+
+    @model_validator(mode="after")
+    def require_unique_note_ids(self) -> DiscoveryOutput:
+        note_ids = [note.id for note in self.notes]
+        if len(note_ids) != len(set(note_ids)):
+            raise ValueError("Discovery note ids must be unique.")
+        return self
+
+
+@dataclass(kw_only=True)
+class DiscoveryDeps(BaseDeps):
+    """Dependencies available to the discovery agent and its toolsets."""
+
+    pipeline_input: PipelineInput
+
+
 discovery_agent: Agent[DiscoveryDeps, DiscoveryOutput] = Agent(
     get_model(),
     name="example-discovery",
     deps_type=DiscoveryDeps,
     output_type=DiscoveryOutput,
-    instructions=SYSTEM_PROMPT,
+    instructions=DISCOVERY_SYSTEM_PROMPT,
     toolsets=[browsing_toolset, repo_toolset],
     capabilities=[default_capabilities],
 )
 
 
 @discovery_agent.instructions
-def inject_context(ctx: RunContext[DiscoveryDeps]) -> str:
+def inject_discovery_context(ctx: RunContext[DiscoveryDeps]) -> str:
     """Inject runtime context for the discovery run."""
     inp = ctx.deps.pipeline_input
     return (
@@ -55,4 +87,10 @@ def inject_context(ctx: RunContext[DiscoveryDeps]) -> str:
     )
 
 
-__all__ = ["DiscoveryDeps", "discovery_agent"]
+__all__ = [
+    "DISCOVERY_SYSTEM_PROMPT",
+    "DiscoveryDeps",
+    "DiscoveryNote",
+    "DiscoveryOutput",
+    "discovery_agent",
+]

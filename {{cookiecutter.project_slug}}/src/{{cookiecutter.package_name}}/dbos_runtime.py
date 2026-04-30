@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
-from dbos import DBOS, DBOSConfig
+from dbos import DBOS, DBOSConfig, SetWorkflowID
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.dbos import DBOSAgent
 
@@ -17,8 +21,12 @@ from .telemetry import (
 )
 
 DBOS_APPLICATION_NAME = "{{ cookiecutter.project_slug }}"
+WORKFLOW_STATE_SCHEMA_VERSION = "{{ cookiecutter.project_slug }}-workflow-v1"
 TDeps = TypeVar("TDeps")
 TOutput = TypeVar("TOutput")
+TWorkflowInput = TypeVar("TWorkflowInput", bound=BaseModel)
+TResult = TypeVar("TResult")
+
 
 _configured = False
 _launched = False
@@ -37,6 +45,55 @@ def dbos_config(settings: Settings | None = None) -> DBOSConfig:
         "system_database_url": dbos_database_url(current),
         "run_admin_server": current.dbos_run_admin_server,
     }
+
+
+def make_workflow_id(
+    prefix: str,
+    subject: str,
+    payload: BaseModel | dict[str, object] | None = None,
+    *,
+    schema_version: str,
+) -> str:
+    if isinstance(payload, BaseModel):
+        serialized_payload: object = payload.model_dump(mode="json")
+    else:
+        serialized_payload = payload or {}
+    encoded = json.dumps(
+        {
+            "subject": subject,
+            "payload": serialized_payload,
+            "state_schema_version": schema_version,
+        },
+        sort_keys=True,
+        default=str,
+    ).encode()
+    digest = hashlib.sha256(encoded).hexdigest()
+    return f"{prefix}:{subject}:{digest[:24]}"
+
+
+def workflow_subject(workflow_input: object) -> str:
+    """Return the default human-readable subject for a workflow input."""
+    product = getattr(workflow_input, "product", None)
+    version = getattr(workflow_input, "version", None)
+    if product and version:
+        return f"{product}:{version}"
+    return workflow_input.__class__.__name__
+
+
+def default_workflow_id(
+    workflow_input: BaseModel | dict[str, object],
+    *,
+    prefix: str = "{{ cookiecutter.cli_name }}",
+    subject: str | None = None,
+    schema_version: str = WORKFLOW_STATE_SCHEMA_VERSION,
+) -> str:
+    """Build the durable workflow id used by generated pipeline entry points."""
+    return make_workflow_id(
+        prefix,
+        subject or workflow_subject(workflow_input),
+        workflow_input,
+        schema_version=schema_version,
+    )
 
 
 def configure_dbos(settings: Settings | None = None) -> None:
@@ -103,14 +160,14 @@ def get_dbos_agent(agent: Agent[Any, Any]) -> DBOSAgent[Any, Any]:
 
 def register_pipeline_agents() -> None:
     """Register all generated pipeline agents before DBOS launches."""
-    from .agents.discovery_agent import discovery_agent
-    from .agents.planning_agent import planning_agent
+    from .example_discover_agent import discovery_agent
+    from .example_planner_agent import planning_agent
 
     for agent in (discovery_agent, planning_agent):
         get_dbos_agent(agent)
 
 
-async def run_dbos_agent(
+async def run_agent(
     agent: Agent[TDeps, TOutput],
     deps: TDeps,
     prompt: str,
@@ -135,3 +192,14 @@ async def run_dbos_agent(
     ):
         result = await dbos_agent.run(prompt, deps=deps, usage_limits=usage_limits)
     return result.output
+
+
+async def run_workflow(
+    workflow: Callable[[TWorkflowInput], Awaitable[TResult]],
+    workflow_input: TWorkflowInput,
+) -> tuple[str, TResult]:
+    """Launch DBOS and run a decorated workflow with a deterministic id."""
+    workflow_id = default_workflow_id(workflow_input)
+    launch_dbos()
+    with SetWorkflowID(workflow_id):
+        return workflow_id, await workflow(workflow_input)

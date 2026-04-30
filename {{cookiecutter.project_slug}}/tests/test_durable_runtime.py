@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from pydantic import BaseModel
 
 from {{ cookiecutter.package_name }}.config import Settings
 from {{ cookiecutter.package_name }}.dbos_runtime import (
@@ -54,7 +55,7 @@ def test_runtime_requires_stable_agent_name() -> None:
         dbos_runtime.get_dbos_agent(cast(Any, agent))
 
 
-async def test_run_dbos_agent_derives_workflow_id_from_run_and_agent_name(
+async def test_run_agent_derives_workflow_id_from_run_and_agent_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from {{ cookiecutter.package_name }} import dbos_runtime
@@ -76,7 +77,7 @@ async def test_run_dbos_agent_derives_workflow_id_from_run_and_agent_name(
     monkeypatch.setattr(dbos_runtime, "dbos_telemetry_span", fake_span)
     agent = SimpleNamespace(name="example-discovery")
 
-    output = await dbos_runtime.run_dbos_agent(
+    output = await dbos_runtime.run_agent(
         cast(Any, agent),
         "deps",
         "prompt",
@@ -86,3 +87,35 @@ async def test_run_dbos_agent_derives_workflow_id_from_run_and_agent_name(
 
     assert output == "done"
     assert captured["workflow_id"] == "run-123:agent:example-discovery:retry"
+
+
+async def test_run_workflow_launches_dbos_and_assigns_request_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from {{ cookiecutter.package_name }} import dbos_runtime
+
+    calls: list[str] = []
+
+    @contextmanager
+    def fake_workflow_id(workflow_id: str):
+        calls.append(f"workflow:{workflow_id}")
+        yield
+
+    class Request(BaseModel):
+        name: str = "example"
+
+    async def workflow(request: Request) -> str:
+        calls.append(f"request:{request.name}")
+        return "done"
+
+    monkeypatch.setattr(dbos_runtime, "launch_dbos", lambda: calls.append("launch"))
+    monkeypatch.setattr(dbos_runtime, "SetWorkflowID", fake_workflow_id)
+
+    run_id, result = await dbos_runtime.run_workflow(
+        workflow,
+        Request(),
+    )
+
+    assert result == "done"
+    assert run_id.startswith("{{ cookiecutter.cli_name }}:Request:")
+    assert calls == ["launch", f"workflow:{run_id}", "request:example"]

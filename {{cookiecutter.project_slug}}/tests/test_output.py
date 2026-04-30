@@ -8,7 +8,7 @@ import yaml
 from pydantic import ValidationError
 
 from {{ cookiecutter.package_name }}.config import get_settings
-from {{ cookiecutter.package_name }}.models.example_workflow import DiscoveryNote
+from {{ cookiecutter.package_name }}.example_discover_agent import DiscoveryNote
 from {{ cookiecutter.package_name }}.output import (
     artifact_path,
     load_run_yaml_model,

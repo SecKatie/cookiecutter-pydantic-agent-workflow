@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 from pydantic_ai import Agent, ModelRetry, RunContext
 
-from ..capabilities import default_capabilities
-from ..config import get_model
-from ..models.agent_deps import PlanningDeps
-from ..models.example_workflow import DiscoveryNote, PlanningOutput
-from ..toolsets.planning import planning_toolset
+from .capabilities import default_capabilities
+from .config import get_model
+from .example_discover_agent import DiscoveryNote
+from .models.inputs import PipelineInput
+from .toolsets.planning import planning_toolset
 
-SYSTEM_PROMPT = """\
+PLANNING_SYSTEM_PROMPT = """\
 You are the planning agent for {{ cookiecutter.project_name }}.
 
 # Mission
@@ -32,12 +36,57 @@ pick up immediately.
 - depends_on: optional plan item ids that must land first
 """
 
+
+class PlanItem(BaseModel):
+    id: str
+    title: str
+    description: str
+    priority: Literal["p0", "p1", "p2"]
+    owner: str
+    source_note_ids: list[str] = Field(default_factory=list, min_length=1)
+    depends_on: list[str] = Field(default_factory=list)
+
+
+class PlanningOutput(BaseModel):
+    plan_items: list[PlanItem] = Field(default_factory=list, min_length=1)
+
+    @model_validator(mode="after")
+    def require_consistent_plan_ids(self) -> PlanningOutput:
+        item_ids = [item.id for item in self.plan_items]
+        if len(item_ids) != len(set(item_ids)):
+            raise ValueError("Plan item ids must be unique.")
+
+        known_ids = set(item_ids)
+        unknown_dependencies = sorted(
+            {
+                dependency_id
+                for item in self.plan_items
+                for dependency_id in item.depends_on
+                if dependency_id not in known_ids
+            }
+        )
+        if unknown_dependencies:
+            raise ValueError(
+                "Plan item dependencies must reference known plan item ids: "
+                + ", ".join(unknown_dependencies)
+            )
+        return self
+
+
+@dataclass(kw_only=True)
+class PlanningDeps:
+    """Dependencies available to the planning agent and its toolsets."""
+
+    pipeline_input: PipelineInput
+    discovery_notes: dict[str, DiscoveryNote] = field(default_factory=dict)
+
+
 planning_agent: Agent[PlanningDeps, PlanningOutput] = Agent(
     get_model(),
     name="example-planning",
     deps_type=PlanningDeps,
     output_type=PlanningOutput,
-    instructions=SYSTEM_PROMPT,
+    instructions=PLANNING_SYSTEM_PROMPT,
     toolsets=[planning_toolset],
     capabilities=[default_capabilities],
 )
@@ -63,7 +112,7 @@ def _render_discovery_notes(notes: dict[str, DiscoveryNote]) -> str:
 
 
 @planning_agent.instructions
-def inject_context(ctx: RunContext[PlanningDeps]) -> str:
+def inject_planning_context(ctx: RunContext[PlanningDeps]) -> str:
     """Inject the discovery handoff into the planning prompt."""
     inp = ctx.deps.pipeline_input
     return (
@@ -95,4 +144,10 @@ def validate_planning_output(
     return output
 
 
-__all__ = ["PlanningDeps", "planning_agent"]
+__all__ = [
+    "PLANNING_SYSTEM_PROMPT",
+    "PlanItem",
+    "PlanningDeps",
+    "PlanningOutput",
+    "planning_agent",
+]

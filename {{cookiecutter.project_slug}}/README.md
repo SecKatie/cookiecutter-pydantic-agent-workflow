@@ -49,7 +49,7 @@ make check       # Run lint + typecheck + test
 ## Extension Guidance
 
 Generated projects include `AGENTS.md` and `CLAUDE.md` with the same coding-agent
-guidance. Start there when adding agents, stages, toolsets, durable workflows,
+guidance. Start there when adding agents, workflow functions, toolsets, durable workflows,
 or artifact contracts.
 
 ## Project Structure
@@ -59,36 +59,50 @@ src/{{ cookiecutter.package_name }}/
 ├── cli.py              # Click CLI entry points
 ├── config.py           # Vertex AI settings and model configuration
 ├── dbos_runtime.py     # DBOS setup and durable agent wrappers
-├── workflows.py        # Serializable DBOS workflow entry points
+├── workflows.py        # Durable wrapper around the editable workflow
 ├── telemetry.py        # Local Logfire/OpenTelemetry setup
 ├── output.py           # Atomic YAML artifacts and prereq validation
 ├── capabilities.py     # Context management
-├── agents/             # One module per agent; default home for agent-local deps/models/tools
+├── example_discover_agent.py # Discovery prompt, deps, agent, and output
+├── example_planner_agent.py  # Planner prompt, deps, agent, and output
+├── example_models.py   # Example workflow result model
+├── example_workflow.py # Example workflow functions users customize
+├── agents/             # Compatibility exports for the example agents
 ├── models/             # Shared pipeline inputs and cross-agent domain models
 ├── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
-└── stages/             # Pipeline stage functions
+└── stages/             # Compatibility exports for workflow helpers
 ```
 
 ## Example Workflow
 
-The generated example is intentionally multi-agent:
+The files you are expected to edit are centralized at the package root:
 
 ```text
-agents/discovery_agent.py      # First pass: collects discovery notes
-agents/planning_agent.py       # Second pass: turns notes into plan items
-models/example_workflow.py     # Shared handoff models used by both agents
-stages/example.py              # Orchestrates the two-agent workflow
+example_models.py              # Workflow result model
+example_discover_agent.py      # Discovery prompt, deps, agent, and output
+example_planner_agent.py       # Planner prompt, deps, agent, and output
+example_workflow.py            # Custom workflow functions and agent handoffs
 ```
 
-This demonstrates the core extraction and output rules in real code:
+Framework plumbing stays outside those files:
 
-- `DiscoveryDeps` stays local to `discovery_agent.py`.
-- `PlanningDeps` stays local to `planning_agent.py`.
+- `workflows.py` wraps the custom workflow with DBOS durable execution and telemetry.
+- `dbos_runtime.py` configures DBOS, derives durable IDs, and exposes `run_agent(...)`.
+- `telemetry.py`, `output.py`, and `toolsets/` provide reusable framework helpers.
+
+The generated example is intentionally multi-agent and demonstrates the core
+typed-output rules in real code:
+
+- `DiscoveryDeps`, `DiscoveryNote`, and `DiscoveryOutput` live in
+  `example_discover_agent.py` beside the discovery prompt and agent.
+- `PlanningDeps`, `PlanItem`, and `PlanningOutput` live in
+  `example_planner_agent.py` beside the planner prompt, validator, and agent.
 - `DiscoveryOutput` and `PlanningOutput` are typed `output_type` models, so
   agent results are returned explicitly instead of being inferred from mutable
   deps.
-- `DiscoveryNote` and `PlanItem` live in `models/` because they cross the agent
-  boundary.
+- `discover(...)`, `plan(...)`, `build_result(...)`, and
+  `run_custom_workflow(...)` in `example_workflow.py` are the functions to
+  replace when making the template do your real work.
 
 ## Workspace-Aware Toolsets
 
@@ -96,7 +110,7 @@ The template ships local browse and repository toolsets that resolve paths
 relative to a workspace root:
 
 - `BaseDeps.workspace_dir` is the shared contract for toolsets that need local filesystem context.
-- `PipelineInput.workspace_dir` lets stages and CLIs pass that workspace through explicitly.
+- `PipelineInput.workspace_dir` lets workflow functions and CLIs pass that workspace through explicitly.
 - `browsing_toolset` resolves `read_file`, `list_directory`, `find_files`, and `search_code` paths relative to the workspace.
 - `repo_toolset` clones repositories into that same workspace and can list refs or switch checkouts later in the run.
 
@@ -197,12 +211,14 @@ filing_agent = Agent(
 `{{ cookiecutter.package_name | upper }}_APP_DIR`.
 
 - `dbos_runtime.py` configures DBOS once and wraps module-level agents with `DBOSAgent`.
-- `workflows.py` owns serializable workflow request/result models, decorated workflow entry points, and deterministic run IDs.
-- CLI commands launch DBOS, assign a deterministic workflow id, and call the decorated workflow directly.
-- `dbos_runtime.run_dbos_agent(..., run_id=...)` derives the agent workflow ID from the durable run ID and the agent's stable name, then returns the agent's typed output.
+- `dbos_runtime.run_workflow(...)` owns deterministic workflow IDs and DBOS launch.
+- `workflows.py` owns telemetry spans and `@DBOS.workflow()` entry points.
+- `example_workflow.py` owns the plain custom workflow functions that call agents through `run_agent(...)`.
+- CLI commands call workflow-specific helpers such as `run_example_pipeline_sync(...)`; DBOS launch and workflow IDs stay out of the command function.
+- `dbos_runtime.run_agent(..., run_id=...)` runs through `DBOSAgent`, derives a durable agent workflow ID from the run ID and stable agent name, and returns the typed agent output.
 
-When adding real external effects, put them behind DBOS steps and keep workflow
-functions deterministic.
+When adding non-agent external effects, put them behind DBOS steps and keep
+workflow functions deterministic.
 
 ## Local Telemetry
 
@@ -223,8 +239,8 @@ collector is approved for sensitive content.
 ## Artifacts and Tool Safety
 
 Use `output.py` for durable-compatible YAML artifacts. It writes atomically,
-loads through Pydantic validation, and gives stages a consistent prerequisite
-check before reading prior outputs.
+loads through Pydantic validation, and gives workflow functions a consistent
+prerequisite check before reading prior outputs.
 
 Attach `side_effect_profile` metadata where the tool is declared:
 
@@ -236,21 +252,22 @@ Attach `side_effect_profile` metadata where the tool is declared:
 
 Start local. Extract on second use.
 
-1. Create a new module in `agents/` and define the agent singleton there.
-2. Put that agent's private deps dataclass, output model, and `@agent.tool` functions in the same module by default.
-3. Keep helper models local too, unless another agent or stage consumes them.
-4. Promote types into `models/` only when another agent or stage needs them.
+1. Add or update the agent singleton in `example_discover_agent.py` or `example_planner_agent.py`.
+2. Put that agent's deps dataclass and output model in the same agent file.
+3. Keep helper models local too, unless another agent or workflow function consumes them.
+4. Promote types into `models/` only when they become shared framework contracts.
 5. Promote tools into `toolsets/` only when another agent reuses them.
 6. Keep `toolsets/` for base tools (`FunctionToolset[object]`) and genuinely shared toolsets.
-7. Orchestrate agent handoffs in `stages/`, then wire the stage into `cli.py`.
-8. Give durable agents stable `name=` values and pass the durable `run_id` through `run_dbos_agent`.
+7. Orchestrate agent handoffs in `example_workflow.py`; the CLI already runs through `workflows.py`.
+8. Call agents directly from the custom workflow path with `run_agent(...)`. Use `@DBOS.step()` in framework plumbing for non-agent external effects.
 
 ## Extraction Guide
 
 | If this code is... | Keep it in... | Why |
 |--------------------|---------------|-----|
-| Used by one agent only | `agents/<agent_name>.py` | Preserve ownership and local context |
-| Used by another agent or a stage | `models/` | It is now a shared contract |
+| Used by one example agent only | `example_discover_agent.py` or `example_planner_agent.py` | Preserve ownership and local context |
+| Used by the whole example workflow | `example_models.py` | Keep workflow-level result contracts easy to find |
+| Used by another workflow or framework helper | `models/` | It is now a shared contract |
 | A deps-aware tool reused by multiple agents | `toolsets/` | It is now a shared capability |
 | Deps-agnostic and broadly useful | Base `FunctionToolset[object]` | Any agent can use it safely |
 
@@ -261,7 +278,7 @@ Do not extract just for tidiness. Extract when another consumer actually needs t
 Start here:
 
 ```text
-agents/research_agent.py
+example_discover_agent.py
   - research_agent
   - ResearchDeps
   - SourceNote
@@ -277,11 +294,11 @@ models/source_note.py
 toolsets/repo_tools.py
   - fetch_repo_file_toolset
 
-agents/research_agent.py
+example_discover_agent.py
   - research_agent
   - ResearchDeps
 
-agents/review_agent.py
+example_planner_agent.py
   - review_agent
   - ReviewDeps
 ```
