@@ -6,8 +6,10 @@ from {{ cookiecutter.package_name }}.agents.discovery_agent import DiscoveryDeps
 from {{ cookiecutter.package_name }}.agents.planning_agent import PlanningDeps
 from {{ cookiecutter.package_name }}.models.example_workflow import (
     DiscoveryNote,
+    DiscoveryOutput,
     ExampleWorkflowResult,
     PlanItem,
+    PlanningOutput,
 )
 from {{ cookiecutter.package_name }}.models.inputs import PipelineInput
 
@@ -46,13 +48,11 @@ def planning_deps(
 
 
 def test_discovery_deps_initialization(discovery_deps: DiscoveryDeps) -> None:
-    assert discovery_deps.notes == {}
     assert discovery_deps.pipeline_input.product == "TestProduct"
     assert discovery_deps.workspace_dir == "."
 
 
 def test_planning_deps_initialization(planning_deps: PlanningDeps) -> None:
-    assert planning_deps.plan_items == {}
     assert set(planning_deps.discovery_notes) == {"scope-auth"}
 
 
@@ -94,6 +94,20 @@ def test_example_workflow_result(discovery_note: DiscoveryNote) -> None:
     assert len(result.discovery_notes) == 1
     assert len(result.plan_items) == 1
     assert result.plan_items["plan-auth"].source_note_ids == ["scope-auth"]
+
+
+def test_agent_output_models(discovery_note: DiscoveryNote) -> None:
+    item = PlanItem(
+        id="plan-auth",
+        title="Ship auth migration plan",
+        description="Define rollout steps and owners for auth changes.",
+        priority="p0",
+        owner="Platform Security",
+        source_note_ids=["scope-auth"],
+    )
+
+    assert DiscoveryOutput(notes=[discovery_note]).notes[0].id == "scope-auth"
+    assert PlanningOutput(plan_items=[item]).plan_items[0].id == "plan-auth"
 
 
 def test_pipeline_input() -> None:

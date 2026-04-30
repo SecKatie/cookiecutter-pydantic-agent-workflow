@@ -8,6 +8,10 @@ workspace-aware toolsets, and MCP integration scaffolding.
 - A Python 3.11 project managed with `uv`
 - An example discovery and planning multi-agent workflow
 - Shared browsing and repository toolsets scoped to a workspace root
+- DBOS durable execution with local SQLite enabled by default
+- Local Logfire/OpenTelemetry tracing with optional OTLP export
+- Stable workflow IDs, atomic YAML artifact helpers, and tool side-effect profiles
+- Generated `AGENTS.md` and `CLAUDE.md` guidance for extending the scaffold correctly
 - A Click CLI, pytest suite, Ruff, and basedpyright configuration
 - MCP server wrappers with tool filtering for read-only and approval-gated use
 

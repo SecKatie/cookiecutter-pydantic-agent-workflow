@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -20,6 +22,14 @@ class PlanItem(BaseModel):
     owner: str
     source_note_ids: list[str] = Field(default_factory=list)
     depends_on: list[str] = Field(default_factory=list)
+
+
+class DiscoveryOutput(BaseModel):
+    notes: list[DiscoveryNote] = Field(default_factory=list)
+
+
+class PlanningOutput(BaseModel):
+    plan_items: list[PlanItem] = Field(default_factory=list)
 
 
 class ExampleWorkflowResult(BaseModel):

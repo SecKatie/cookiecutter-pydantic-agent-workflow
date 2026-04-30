@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass
 
 from pydantic_ai import Agent, RunContext
 
 from ..capabilities import default_capabilities
 from ..config import get_model
-from ..models.example_workflow import DiscoveryNote, PlanItem
+from ..models.example_workflow import DiscoveryNote, PlanningOutput
 from ..models.inputs import PipelineInput
 
 
@@ -16,9 +15,6 @@ class PlanningDeps:
     # Read-only inputs
     pipeline_input: PipelineInput
     discovery_notes: dict[str, DiscoveryNote]
-
-    # Mutable state - tools write here
-    plan_items: dict[str, PlanItem] = field(default_factory=dict)
 
 
 SYSTEM_PROMPT = """\
@@ -30,7 +26,7 @@ pick up immediately.
 
 # Workflow
 1. Review the discovery notes provided in context.
-2. Use `add_plan_item` to create 3-5 concrete plan items.
+2. Return 3-5 concrete plan items as the final structured output.
 3. Cite at least one discovery note in `source_note_ids` for every plan item.
 4. Use `depends_on` only for real sequencing constraints.
 5. Use `list_discovery_notes` if you need to re-read the source material.
@@ -45,10 +41,11 @@ pick up immediately.
 - depends_on: optional plan item ids that must land first
 """
 
-planning_agent: Agent[PlanningDeps, str] = Agent(
+planning_agent: Agent[PlanningDeps, PlanningOutput] = Agent(
     get_model(),
+    name="example-planning",
     deps_type=PlanningDeps,
-    output_type=str,
+    output_type=PlanningOutput,
     instructions=SYSTEM_PROMPT,
     capabilities=[default_capabilities],
 )
@@ -93,36 +90,6 @@ async def list_discovery_notes(ctx: RunContext[PlanningDeps]) -> str:
     for note in sorted(notes.values(), key=lambda item: item.id):
         lines.append(f"  [{note.importance}] {note.id}: {note.area}")
     return "\n".join(lines)
-
-
-@planning_agent.tool
-async def add_plan_item(
-    ctx: RunContext[PlanningDeps],
-    id: str,
-    title: str,
-    description: str,
-    priority: Literal["p0", "p1", "p2"],
-    owner: str,
-    source_note_ids: list[str],
-    depends_on: list[str] | None = None,
-) -> str:
-    """Create or update a concrete plan item from the discovery handoff."""
-    unknown_notes = [
-        note_id for note_id in source_note_ids if note_id not in ctx.deps.discovery_notes
-    ]
-    if unknown_notes:
-        return f"Error: unknown discovery notes: {', '.join(sorted(unknown_notes))}"
-
-    ctx.deps.plan_items[id] = PlanItem(
-        id=id,
-        title=title,
-        description=description,
-        priority=priority,
-        owner=owner,
-        source_note_ids=source_note_ids,
-        depends_on=depends_on or [],
-    )
-    return f"Recorded plan item '{id}'"
 
 
 __all__ = ["PlanningDeps", "planning_agent"]

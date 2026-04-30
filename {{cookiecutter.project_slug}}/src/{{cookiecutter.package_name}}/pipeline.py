@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 TDeps = TypeVar("TDeps")
+TOutput = TypeVar("TOutput")
 
 
 def _unwrap(exc: BaseException) -> BaseException:
@@ -44,18 +45,30 @@ async def run_with_retries(  # noqa: UP047
 
 
 async def run_agent(  # noqa: UP047
-    agent: Agent[TDeps, str],
+    agent: Agent[TDeps, TOutput],
     deps_factory: Callable[[], TDeps],
     prompt: str,
     *,
     usage_limits: UsageLimits | None = None,
     max_retries: int = 3,
     label: str = "",
-) -> TDeps:
-    async def _attempt() -> TDeps:
+    durable_workflow_id: str | None = None,
+) -> TOutput:
+    if durable_workflow_id:
+        from .durable_runtime import run_dbos_agent
+
+        return await run_dbos_agent(
+            agent,
+            deps_factory,
+            prompt,
+            usage_limits=usage_limits,
+            workflow_id=durable_workflow_id,
+        )
+
+    async def _attempt() -> TOutput:
         deps = deps_factory()
         async with agent:
-            _ = await agent.run(prompt, deps=deps, usage_limits=usage_limits)
-        return deps
+            result = await agent.run(prompt, deps=deps, usage_limits=usage_limits)
+        return result.output
 
     return await run_with_retries(_attempt, max_retries=max_retries, label=label)

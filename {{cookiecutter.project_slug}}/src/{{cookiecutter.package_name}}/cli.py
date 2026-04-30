@@ -6,9 +6,9 @@ import sys
 import click
 from rich.console import Console
 
+from .durable_workflows import DurableRunRequest, enqueue_example_workflow
 from .models.example_workflow import ExampleWorkflowResult
 from .models.inputs import PipelineInput
-from .stages.example import run_example
 
 console = Console()
 
@@ -45,11 +45,14 @@ def example(product: str, version: str, workspace_dir: str) -> None:
         workspace_dir=workspace_dir,
     )
     try:
-        result = asyncio.run(run_example(pipeline_input))
+        durable_result = asyncio.run(
+            enqueue_example_workflow(DurableRunRequest(pipeline_input=pipeline_input))
+        )
     except Exception as e:
         console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
-    _render_example_summary(result)
+    console.print(f"[dim]Durable run: {durable_result.run_id}[/dim]")
+    _render_example_summary(durable_result.result)
 
 
 @cli.command()
@@ -70,10 +73,14 @@ def run(product: str, version: str, workspace_dir: str) -> None:
             version=version,
             workspace_dir=workspace_dir,
         )
-        result = await run_example(pipeline_input)
+        durable_result = await enqueue_example_workflow(
+            DurableRunRequest(pipeline_input=pipeline_input)
+        )
+        result = durable_result.result
+        run_id = durable_result.run_id
         console.print(
             f"[dim]Example workflow: {len(result.discovery_notes)} discovery notes, "
-            f"{len(result.plan_items)} plan items[/dim]"
+            f"{len(result.plan_items)} plan items ({run_id})[/dim]"
         )
 
     try:
