@@ -1,23 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from pydantic_ai import Agent, RunContext
 
 from ..capabilities import default_capabilities
 from ..config import get_model
-from ..models.base_deps import BaseDeps
+from ..models.agent_deps import DiscoveryDeps
 from ..models.example_workflow import DiscoveryOutput
-from ..models.inputs import PipelineInput
 from ..toolsets.browsing import browsing_toolset
 from ..toolsets.repo import repo_toolset
-
-
-@dataclass
-class DiscoveryDeps(BaseDeps):
-    # Read-only inputs
-    pipeline_input: PipelineInput
-
 
 SYSTEM_PROMPT = """\
 You are the discovery agent for {{ cookiecutter.project_name }}.

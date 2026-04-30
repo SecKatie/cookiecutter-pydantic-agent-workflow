@@ -32,7 +32,6 @@ Configuration is managed via environment variables (or a `.env` file). See `.env
 | `{{ cookiecutter.package_name | upper }}_APP_DIR` | Data directory | `~/.{{ cookiecutter.package_name }}` |
 | `{{ cookiecutter.package_name | upper }}_DBOS_DATABASE_PATH` | DBOS SQLite database path | `{{ cookiecutter.package_name | upper }}_APP_DIR/dbos.sqlite` |
 | `{{ cookiecutter.package_name | upper }}_DBOS_RUN_ADMIN_SERVER` | Start DBOS admin server | `true` |
-| `{{ cookiecutter.package_name | upper }}_DBOS_QUEUE_CONCURRENCY` | Durable run queue concurrency | `1` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional local OTLP trace endpoint | — |
 | `OTEL_SERVICE_NAME` | OpenTelemetry service name | `{{ cookiecutter.project_slug }}-local` |
 | `{{ cookiecutter.package_name | upper }}_TELEMETRY_INCLUDE_CONTENT` | Include prompt/tool content in telemetry | `false` |
@@ -59,14 +58,11 @@ or artifact contracts.
 src/{{ cookiecutter.package_name }}/
 ├── cli.py              # Click CLI entry points
 ├── config.py           # Vertex AI settings and model configuration
-├── pipeline.py         # run_with_retries, run_agent helpers
-├── durable_runtime.py  # DBOS setup, queue, and durable agent wrappers
-├── durable_workflows.py # DBOS workflow entry points for the pipeline
+├── durable_runtime.py  # DBOS setup, durable workflow, and agent wrappers
 ├── workflow_ids.py     # Stable run, stage, and agent workflow IDs
 ├── telemetry.py        # Local Logfire/OpenTelemetry setup
 ├── output.py           # Atomic YAML artifacts and prereq validation
-├── tool_profiles.py    # Tool side-effect classifications
-├── capabilities.py     # Tool logging, context management
+├── capabilities.py     # Context management
 ├── agents/             # One module per agent; default home for agent-local deps/models/tools
 ├── models/             # Shared pipeline inputs and cross-agent domain models
 ├── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
@@ -198,12 +194,12 @@ filing_agent = Agent(
 ## Durable Execution
 
 `run` and `example` use DBOS. DBOS stores workflow state in local SQLite under
-`{{ cookiecutter.package_name | upper }}_APP_DIR` and serializes queued runs with concurrency `1`.
+`{{ cookiecutter.package_name | upper }}_APP_DIR`.
 
-- `durable_workflows.py` owns serializable request/result models and DBOS workflow entry points.
-- `durable_runtime.py` configures DBOS once, launches it, and wraps module-level agents with `DBOSAgent`.
+- `durable_runtime.py` configures DBOS once, owns the serializable workflow entry point, and wraps module-level agents with `DBOSAgent`.
+- CLI commands launch DBOS, assign a deterministic workflow id, and call the decorated workflow directly.
 - `workflow_ids.py` derives deterministic run, stage, and agent workflow IDs from stable inputs.
-- `pipeline.run_agent(..., durable_workflow_id=...)` uses DBOS for agent execution and returns the agent's typed output.
+- `durable_runtime.run_dbos_agent(..., workflow_id=...)` uses DBOS for agent execution and returns the agent's typed output.
 
 When adding real external effects, put them behind DBOS steps and keep workflow
 functions deterministic.
@@ -230,11 +226,11 @@ Use `output.py` for durable-compatible YAML artifacts. It writes atomically,
 loads through Pydantic validation, and gives stages a consistent prerequisite
 check before reading prior outputs.
 
-Update `tool_profiles.py` whenever you add tools:
+Attach `side_effect_profile` metadata where the tool is declared:
 
-- `PURE_RECORD` for tools that only inspect or update in-memory run state.
-- `READ_ONLY` for local reads.
-- `SIDE_EFFECTING` for repo changes, network calls, publication, upload, or anything externally visible.
+- `pure-record` for tools that only inspect or update in-memory run state.
+- `read-only` for local reads.
+- `side-effecting` for repo changes, network calls, publication, upload, or anything externally visible.
 
 ## Adding a New Agent
 
@@ -247,7 +243,7 @@ Start local. Extract on second use.
 5. Promote tools into `toolsets/` only when another agent reuses them.
 6. Keep `toolsets/` for base tools (`FunctionToolset[object]`) and genuinely shared toolsets.
 7. Orchestrate agent handoffs in `stages/`, then wire the stage into `cli.py`.
-8. Give durable agents stable `name=` values and pass `durable_workflow_id` through `run_agent`.
+8. Give durable agents stable `name=` values and pass `workflow_id` through `run_dbos_agent`.
 
 ## Extraction Guide
 

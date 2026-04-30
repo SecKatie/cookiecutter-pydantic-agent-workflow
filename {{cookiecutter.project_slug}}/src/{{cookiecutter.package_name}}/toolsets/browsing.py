@@ -14,6 +14,7 @@ browsing_toolset: FunctionToolset[BaseDeps] = FunctionToolset(
         "to explore cloned repositories and local files. "
         "Paths are relative to the workspace directory."
     ),
+    metadata={"side_effect_profile": "read-only"},
 )
 
 

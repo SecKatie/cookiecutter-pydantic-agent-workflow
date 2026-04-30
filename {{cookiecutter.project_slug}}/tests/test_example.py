@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pytest
+from dbos import SetWorkflowID
+from pydantic import ValidationError
 
 from {{ cookiecutter.package_name }}.agents.discovery_agent import DiscoveryDeps
 from {{ cookiecutter.package_name }}.agents.planning_agent import PlanningDeps
@@ -110,6 +112,43 @@ def test_agent_output_models(discovery_note: DiscoveryNote) -> None:
     assert PlanningOutput(plan_items=[item]).plan_items[0].id == "plan-auth"
 
 
+def test_discovery_output_requires_unique_note_ids(discovery_note: DiscoveryNote) -> None:
+    duplicate = discovery_note.model_copy()
+
+    with pytest.raises(ValidationError, match="Discovery note ids must be unique"):
+        DiscoveryOutput(notes=[discovery_note, duplicate])
+
+
+def test_planning_output_requires_consistent_plan_ids() -> None:
+    item = PlanItem(
+        id="plan-auth",
+        title="Ship auth migration plan",
+        description="Define rollout steps and owners for auth changes.",
+        priority="p0",
+        owner="Platform Security",
+        source_note_ids=["scope-auth"],
+        depends_on=["plan-missing"],
+    )
+
+    with pytest.raises(
+        ValidationError,
+        match="Plan item dependencies must reference known plan item ids",
+    ):
+        PlanningOutput(plan_items=[item])
+
+
+def test_plan_item_requires_source_note_ids() -> None:
+    with pytest.raises(ValidationError):
+        PlanItem(
+            id="plan-auth",
+            title="Ship auth migration plan",
+            description="Define rollout steps and owners for auth changes.",
+            priority="p0",
+            owner="Platform Security",
+            source_note_ids=[],
+        )
+
+
 def test_pipeline_input() -> None:
     inp = PipelineInput(product="MyApp", version="2.0")
     assert inp.product == "MyApp"
@@ -123,8 +162,18 @@ async def test_example_workflow_integration() -> None:
 
     Requires API credentials. Run with: pytest -m integration
     """
-    from {{ cookiecutter.package_name }}.stages.example import run_example
+    from {{ cookiecutter.package_name }}.durable_runtime import (
+        DurableRunRequest,
+        durable_run_id,
+        launch_dbos,
+        run_example_workflow,
+    )
 
-    result = await run_example(PipelineInput(product="TestApp", version="1.0"))
-    assert result.discovery_notes
-    assert result.plan_items
+    request = DurableRunRequest(
+        pipeline_input=PipelineInput(product="TestApp", version="1.0")
+    )
+    launch_dbos()
+    with SetWorkflowID(durable_run_id(request)):
+        result = await run_example_workflow(request)
+    assert result.result.discovery_notes
+    assert result.result.plan_items

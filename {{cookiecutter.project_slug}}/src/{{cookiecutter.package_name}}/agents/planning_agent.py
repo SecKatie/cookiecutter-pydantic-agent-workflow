@@ -1,21 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
 
 from ..capabilities import default_capabilities
 from ..config import get_model
+from ..models.agent_deps import PlanningDeps
 from ..models.example_workflow import DiscoveryNote, PlanningOutput
-from ..models.inputs import PipelineInput
-
-
-@dataclass
-class PlanningDeps:
-    # Read-only inputs
-    pipeline_input: PipelineInput
-    discovery_notes: dict[str, DiscoveryNote]
-
+from ..toolsets.planning import planning_toolset
 
 SYSTEM_PROMPT = """\
 You are the planning agent for {{ cookiecutter.project_name }}.
@@ -47,6 +38,7 @@ planning_agent: Agent[PlanningDeps, PlanningOutput] = Agent(
     deps_type=PlanningDeps,
     output_type=PlanningOutput,
     instructions=SYSTEM_PROMPT,
+    toolsets=[planning_toolset],
     capabilities=[default_capabilities],
 )
 
@@ -80,16 +72,27 @@ def inject_context(ctx: RunContext[PlanningDeps]) -> str:
     )
 
 
-@planning_agent.tool
-async def list_discovery_notes(ctx: RunContext[PlanningDeps]) -> str:
-    """List the discovery note ids available for planning."""
-    notes = ctx.deps.discovery_notes
-    if not notes:
-        return "No discovery notes available."
-    lines = [f"Total discovery notes: {len(notes)}"]
-    for note in sorted(notes.values(), key=lambda item: item.id):
-        lines.append(f"  [{note.importance}] {note.id}: {note.area}")
-    return "\n".join(lines)
+@planning_agent.output_validator
+def validate_planning_output(
+    ctx: RunContext[PlanningDeps],
+    output: PlanningOutput,
+) -> PlanningOutput:
+    """Retry planning if it cites discovery notes outside the handoff."""
+    known_note_ids = set(ctx.deps.discovery_notes)
+    unknown_note_ids = sorted(
+        {
+            note_id
+            for item in output.plan_items
+            for note_id in item.source_note_ids
+            if note_id not in known_note_ids
+        }
+    )
+    if unknown_note_ids:
+        raise ModelRetry(
+            "Plan items cited unknown discovery note ids: "
+            + ", ".join(unknown_note_ids)
+        )
+    return output
 
 
 __all__ = ["PlanningDeps", "planning_agent"]

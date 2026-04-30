@@ -26,7 +26,6 @@ class Settings(BaseSettings):
     )
     dbos_database_path: Path | None = None
     dbos_run_admin_server: bool = True
-    dbos_queue_concurrency: int = 1
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None,
         validation_alias=AliasChoices(

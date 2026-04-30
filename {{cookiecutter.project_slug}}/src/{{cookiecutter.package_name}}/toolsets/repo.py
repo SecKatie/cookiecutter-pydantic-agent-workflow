@@ -16,6 +16,7 @@ repo_toolset: FunctionToolset[BaseDeps] = FunctionToolset(
         "Use `clone_repo`, `list_refs`, and `checkout_ref` to manage git repositories. "
         "All operations work within the workspace directory."
     ),
+    metadata={"side_effect_profile": "side-effecting"},
 )
 
 

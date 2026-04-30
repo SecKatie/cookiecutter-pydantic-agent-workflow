@@ -16,8 +16,8 @@ Pydantic AI agent pipeline. Follow these conventions when adding or modifying co
 - **Start local, extract on second use**. If a deps dataclass, output model, helper model, or tool is only used by one agent, define it in that agent's module. Promote it into `models/` or `toolsets/` only when another agent or stage needs it.
 - **Typed output for agent results**. Agents should return structured results through `output_type=...` Pydantic models. Keep deps for injected context, clients, and tool-accessible run state, not as the primary result channel.
 - **Stages are plain async functions** in `src/{{ cookiecutter.package_name }}/stages/`. Stages orchestrate agents and external steps with typed inputs and outputs. Do not hide orchestration inside an agent module.
-- **The generated example is multi-agent**. `discovery_agent` produces shared `DiscoveryNote` models, `planning_agent` consumes them, and `stages/example.py` orchestrates the handoff with `run_agent(...)`.
-- **DBOS durable execution is the default**. `{{ cookiecutter.cli_name }} run` and `{{ cookiecutter.cli_name }} example` enqueue DBOS workflows backed by local SQLite.
+- **The generated example is multi-agent**. `discovery_agent` produces shared `DiscoveryNote` models, `planning_agent` consumes them, and `stages/example.py` orchestrates the handoff with `run_dbos_agent(...)`.
+- **DBOS durable execution is the default**. `{{ cookiecutter.cli_name }} run` and `{{ cookiecutter.cli_name }} example` call DBOS workflows backed by local SQLite.
 - **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. Use that same name in `agent_workflow_id(...)`.
 
 ## Extension Workflow
@@ -29,7 +29,7 @@ When adding a new capability, follow this order:
 3. Add the agent module with its agent singleton, deps dataclass, output model, instructions, and agent-local tools.
 4. Put cross-agent handoff models in `models/` only when another agent or stage consumes them.
 5. Put reusable tools in `toolsets/` only when multiple agents need the same behavior.
-6. Wire durable runs through `run_agent(..., durable_workflow_id=agent_workflow_id(...))`.
+6. Run agents through `run_dbos_agent(..., workflow_id=agent_workflow_id(...))`.
 7. Add focused tests for the new boundary: model validation, stage orchestration, tool behavior, workflow IDs, and CLI wiring as applicable.
 8. Update `README.md`, `CLAUDE.md`, and `AGENTS.md` when the extension changes how future users should build on the project.
 
@@ -88,11 +88,11 @@ Use three tiers:
 | Shared deps-aware toolset | `FunctionToolset[DepsType]` with `@toolset.tool` | Multiple agents share the same deps-aware behavior |
 | Agent-specific tool | `@agent.tool` in `agents/<agent_name>.py` | The default for behavior owned by one agent |
 
-Update `tool_profiles.py` whenever you add tools:
+Attach `side_effect_profile` metadata where the tool is declared:
 
-- `PURE_RECORD` for in-memory run state.
-- `READ_ONLY` for local reads.
-- `SIDE_EFFECTING` for repo changes, network calls, publication, upload, or anything externally visible.
+- `pure-record` for in-memory run state.
+- `read-only` for local reads.
+- `side-effecting` for repo changes, network calls, publication, upload, or anything externally visible.
 
 ## Extraction Guide
 
@@ -148,10 +148,9 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 - Configure and launch DBOS from the runtime entry path, not at import time.
 - Keep DBOS workflow functions deterministic. Freshness checks, network calls, uploads, repo resets, file reads, and publication belong in DBOS steps or DBOSAgent-managed tool/model steps.
 - Use `workflow_ids.py` to derive run, stage, and agent workflow IDs from stable inputs. Do not invent ad hoc IDs in stages.
-- `durable_workflows.py` owns serializable request/result models and queue entry points.
-- `durable_runtime.py` owns DBOS configuration, launch, queue concurrency, and agent wrapper registration.
-- Queue concurrency remains `1` for the local SQLite default. Do not raise it without revisiting database/write assumptions.
-- Use `pipeline.run_agent(...)` for agent execution. It creates fresh deps per retry, enters the agent's async context for MCP lifecycle, returns the typed output, and switches to `DBOSAgent` when `durable_workflow_id` is set.
+- `durable_runtime.py` owns DBOS configuration, serializable request/result models, workflow entry points, and agent wrapper registration.
+- CLI commands launch DBOS, assign deterministic workflow IDs, and call decorated workflow functions directly.
+- Use `durable_runtime.run_dbos_agent(...)` for agent execution. It runs through `DBOSAgent` and requires a stable workflow ID from `workflow_ids.py`.
 
 ## Artifacts and Telemetry
 
@@ -174,14 +173,11 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 src/{{ cookiecutter.package_name }}/
 |-- cli.py              # Click CLI, one subcommand per stage plus `run`
 |-- config.py           # Settings, Vertex AI config, get_model(), get_flash_model()
-|-- pipeline.py         # run_with_retries(), DBOS-aware run_agent()
-|-- durable_runtime.py  # DBOS setup, queue, and durable agent wrappers
-|-- durable_workflows.py # Serializable DBOS workflow entry points
+|-- durable_runtime.py  # DBOS setup, workflow entry point, and durable agent wrappers
 |-- workflow_ids.py     # Stable run, stage, and agent workflow IDs
 |-- telemetry.py        # Local Logfire/OpenTelemetry setup
 |-- output.py           # Atomic YAML artifacts and prerequisite checks
-|-- tool_profiles.py    # Tool side-effect classifications
-|-- capabilities.py     # ToolLogging plus default capabilities
+|-- capabilities.py     # Default context-management capabilities
 |-- agents/             # One file per agent, plus agent-private deps/models/tools
 |-- models/             # Shared pipeline inputs and cross-agent domain models
 |-- toolsets/           # Browsing, repo, shared, and MCP toolsets

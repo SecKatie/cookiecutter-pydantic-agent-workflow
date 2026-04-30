@@ -4,9 +4,15 @@ import asyncio
 import sys
 
 import click
+from dbos import SetWorkflowID
 from rich.console import Console
 
-from .durable_workflows import DurableRunRequest, enqueue_example_workflow
+from .durable_runtime import (
+    DurableRunRequest,
+    durable_run_id,
+    launch_dbos,
+    run_example_workflow,
+)
 from .models.example_workflow import ExampleWorkflowResult
 from .models.inputs import PipelineInput
 
@@ -44,10 +50,11 @@ def example(product: str, version: str, workspace_dir: str) -> None:
         version=version,
         workspace_dir=workspace_dir,
     )
+    request = DurableRunRequest(pipeline_input=pipeline_input)
     try:
-        durable_result = asyncio.run(
-            enqueue_example_workflow(DurableRunRequest(pipeline_input=pipeline_input))
-        )
+        launch_dbos()
+        with SetWorkflowID(durable_run_id(request)):
+            durable_result = asyncio.run(run_example_workflow(request))
     except Exception as e:
         console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
@@ -73,9 +80,10 @@ def run(product: str, version: str, workspace_dir: str) -> None:
             version=version,
             workspace_dir=workspace_dir,
         )
-        durable_result = await enqueue_example_workflow(
-            DurableRunRequest(pipeline_input=pipeline_input)
-        )
+        request = DurableRunRequest(pipeline_input=pipeline_input)
+        launch_dbos()
+        with SetWorkflowID(durable_run_id(request)):
+            durable_result = await run_example_workflow(request)
         result = durable_result.result
         run_id = durable_result.run_id
         console.print(

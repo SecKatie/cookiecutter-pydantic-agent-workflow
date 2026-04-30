@@ -9,7 +9,6 @@ import pytest
 
 from {{ cookiecutter.package_name }}.config import Settings
 from {{ cookiecutter.package_name }}.durable_runtime import (
-    DBOSRuntime,
     dbos_config,
     dbos_database_url,
 )
@@ -34,11 +33,11 @@ def test_runtime_wraps_agents_by_stable_name(monkeypatch: pytest.MonkeyPatch) ->
     from {{ cookiecutter.package_name }} import durable_runtime
 
     monkeypatch.setattr(durable_runtime, "DBOSAgent", FakeDBOSAgent)
-    runtime = DBOSRuntime()
+    durable_runtime.reset_dbos_for_tests()
     agent = SimpleNamespace(name="example-agent")
 
-    first = runtime.get_agent(cast(Any, agent))
-    second = runtime.get_agent(cast(Any, agent))
+    first = durable_runtime.get_dbos_agent(cast(Any, agent))
+    second = durable_runtime.get_dbos_agent(cast(Any, agent))
 
     assert first is second
     assert isinstance(first, FakeDBOSAgent)
@@ -46,20 +45,9 @@ def test_runtime_wraps_agents_by_stable_name(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_runtime_requires_stable_agent_name() -> None:
-    runtime = DBOSRuntime()
+    from {{ cookiecutter.package_name }} import durable_runtime
+
     agent = SimpleNamespace(name="")
 
     with pytest.raises(ValueError, match="stable non-empty name"):
-        runtime.get_agent(cast(Any, agent))
-
-
-def test_run_queue_requires_serial_sqlite_concurrency(tmp_path: Path) -> None:
-    runtime = DBOSRuntime()
-    settings = Settings(
-        app_dir=tmp_path,
-        dbos_database_path=tmp_path / "dbos.sqlite",
-        dbos_queue_concurrency=2,
-    )
-
-    with pytest.raises(ValueError, match="concurrency must remain 1"):
-        runtime.run_queue(settings)
+        durable_runtime.get_dbos_agent(cast(Any, agent))
