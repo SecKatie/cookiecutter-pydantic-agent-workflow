@@ -17,6 +17,9 @@ uv run {{ cookiecutter.cli_name }} --help
 
 # Run the example multi-agent pipeline with DBOS durable execution
 uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0" --workspace-dir .
+
+# Serve the workflow orchestrator as an Agent2Agent endpoint
+uv run {{ cookiecutter.cli_name }} serve-a2a --host 127.0.0.1 --port 8000
 ```
 
 ## Configuration
@@ -58,6 +61,7 @@ or artifact contracts.
 src/{{ cookiecutter.package_name }}/
 ├── cli.py              # Click CLI entry points
 ├── config.py           # Vertex AI settings and model configuration
+├── a2a.py              # Agent2Agent workflow orchestrator endpoint
 ├── dbos_runtime.py     # DBOS setup and durable agent wrappers
 ├── telemetry.py        # Local Logfire/OpenTelemetry setup
 ├── capabilities.py     # Context management
@@ -82,6 +86,9 @@ example_workflow.py            # `example_workflow` function, result, and agent 
 Framework plumbing stays outside those files:
 
 - `cli.py` launches DBOS at module load and invokes `example_workflow(...)` directly.
+- `a2a.py` exposes `workflow_orchestrator_agent`, a Pydantic AI agent whose
+  tools call the same durable `example_workflow(...)`, `discover(...)`, and
+  `plan(...)` entry points.
 - `dbos_runtime.py` configures DBOS at module load and exposes `DurableAgent` plus `default_agent_usage_limits`.
 - `telemetry.py` and `toolsets/` provide reusable framework helpers.
 
@@ -212,6 +219,40 @@ filing_agent = Agent(
 
 When adding non-agent external effects, put them behind DBOS steps and keep
 workflow functions deterministic.
+
+## Agent2Agent Endpoint
+
+The generated project includes a server-facing orchestrator agent in
+`a2a.py`. It is intentionally a thin Pydantic AI agent with public tools for
+the full workflow and for separate discovery/planning phases:
+
+- `run_example_workflow(product, version, workspace_dir=".")`
+- `run_discovery(product, version, workspace_dir=".")`
+- `run_planning(product, version, discovery_result, workspace_dir=".")`
+
+Each tool builds a `PipelineInput` and calls the matching DBOS-backed workflow
+entry point.
+
+Run it with:
+
+```bash
+uv run {{ cookiecutter.cli_name }} serve-a2a --host 127.0.0.1 --port 8000
+```
+
+If the server is bound on a different host or port, or is reached through a
+proxy, set the advertised URL explicitly:
+
+```bash
+uv run {{ cookiecutter.cli_name }} serve-a2a \
+  --host 127.0.0.1 \
+  --port 8001 \
+  --public-url http://127.0.0.1:8001
+```
+
+Keep direct remote access at these workflow/phase boundaries unless a caller
+genuinely needs a lower-level agent contract. The discovery and planning agents
+use workflow-owned deps objects, so exposing them raw over A2A leaks internal
+handoff machinery.
 
 ## Local Telemetry
 

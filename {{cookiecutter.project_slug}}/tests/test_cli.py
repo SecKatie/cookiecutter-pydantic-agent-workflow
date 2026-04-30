@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -65,3 +68,63 @@ def test_run_rejects_no_durable_flag() -> None:
 
     assert result.exit_code != 0
     assert "No such option: --no-durable" in result.output
+
+
+def test_serve_a2a_runs_orchestrator_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(app: str, **kwargs: object) -> None:
+        calls.append({"app": app, **kwargs})
+
+    monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=fake_run))
+    monkeypatch.delenv("{{ cookiecutter.package_name | upper }}_A2A_URL", raising=False)
+
+    result = CliRunner().invoke(
+        cli_module.cli,
+        ["serve-a2a", "--host", "0.0.0.0", "--port", "9000"],
+    )
+
+    assert result.exit_code == 0
+    assert calls == [
+        {
+            "app": "{{ cookiecutter.package_name }}.a2a:app",
+            "host": "0.0.0.0",
+            "port": 9000,
+            "reload": False,
+        }
+    ]
+    assert (
+        "{{ cookiecutter.package_name | upper }}_A2A_URL" in os.environ
+    )
+    assert os.environ["{{ cookiecutter.package_name | upper }}_A2A_URL"] == (
+        "http://127.0.0.1:9000"
+    )
+
+
+def test_serve_a2a_uses_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_run(app: str, **kwargs: object) -> None:
+        calls.append({"app": app, **kwargs})
+
+    monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=fake_run))
+    monkeypatch.delenv("{{ cookiecutter.package_name | upper }}_A2A_URL", raising=False)
+
+    result = CliRunner().invoke(
+        cli_module.cli,
+        [
+            "serve-a2a",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "9000",
+            "--public-url",
+            "http://localhost:9000",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert calls[0]["app"] == "{{ cookiecutter.package_name }}.a2a:app"
+    assert os.environ["{{ cookiecutter.package_name | upper }}_A2A_URL"] == (
+        "http://localhost:9000"
+    )

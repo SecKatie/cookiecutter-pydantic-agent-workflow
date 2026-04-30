@@ -9,6 +9,7 @@ workspace-aware toolsets, and MCP integration scaffolding.
 - An example discovery and planning multi-agent workflow
 - Shared browsing and repository toolsets scoped to a workspace root
 - DBOS durable execution with local SQLite enabled by default
+- An Agent2Agent endpoint for remotely calling the full durable workflow or individual phases
 - Local Logfire/OpenTelemetry tracing with optional OTLP export
 - Stable workflow IDs, atomic YAML artifact helpers, and tool side-effect profiles
 - Generated `AGENTS.md` and `CLAUDE.md` guidance for extending the scaffold correctly

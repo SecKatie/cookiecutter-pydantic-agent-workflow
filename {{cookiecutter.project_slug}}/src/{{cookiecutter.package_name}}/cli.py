@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 
 import click
@@ -83,3 +84,28 @@ def example(product: str, version: str, workspace_dir: str) -> None:
 def run(product: str, version: str, workspace_dir: str) -> None:
     """Run the full pipeline."""
     asyncio.run(_run_pipeline(product, version, workspace_dir))
+
+
+@cli.command("serve-a2a")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Host to bind")
+@click.option("--port", default=8000, show_default=True, help="Port to bind")
+@click.option(
+    "--public-url",
+    default=None,
+    help="URL advertised in the A2A agent card; defaults from host and port",
+)
+@click.option("--reload", is_flag=True, help="Enable uvicorn reload mode")
+def serve_a2a(host: str, port: int, public_url: str | None, reload: bool) -> None:
+    """Serve the workflow orchestrator as an Agent2Agent endpoint."""
+    import uvicorn
+
+    advertised_host = "127.0.0.1" if host == "0.0.0.0" else host
+    os.environ["{{ cookiecutter.package_name | upper }}_A2A_URL"] = (
+        public_url or f"http://{advertised_host}:{port}"
+    )
+    uvicorn.run(
+        "{{ cookiecutter.package_name }}.a2a:app",
+        host=host,
+        port=port,
+        reload=reload,
+    )

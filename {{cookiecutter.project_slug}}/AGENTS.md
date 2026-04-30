@@ -17,6 +17,7 @@ Pydantic AI agent pipeline. Follow these conventions when adding or modifying co
 - **Start local, extract on second use**. If a deps dataclass, output model, helper model, or tool is only used by one example agent, define it in that agent file. Promote it into `models/` or `toolsets/` only when another workflow or framework helper needs it.
 - **Typed state for agent results**. Agents should manage structured run state through Pydantic models on deps and agent-local tools. Keep final chat output for summaries, not as the primary result channel.
 - **Custom workflow behavior lives in `example_workflow`** — a `@DBOS.workflow()`-decorated function in `src/{{ cookiecutter.package_name }}/example_workflow.py`. It orchestrates agents and `@DBOS.step()` calls with typed inputs and outputs. Do not hide orchestration inside an agent module.
+- **Remote workflow calls go through the A2A orchestrator**. `a2a.py` exposes `workflow_orchestrator_agent`, whose tools call the full durable `example_workflow(...)` or the separate `discover(...)` and `plan(...)` phases. Keep remote callers at these workflow/phase boundaries before exposing lower-level agents.
 - **The generated example is multi-agent**. `discovery_agent` produces `DiscoveryNote` models, `planning_agent` consumes them, and `example_workflow(pipeline_input)` orchestrates the handoff after the CLI launches DBOS.
 - **DBOS durable execution is the default**. `{{ cookiecutter.cli_name }} run` and `{{ cookiecutter.cli_name }} example` call DBOS workflows backed by local SQLite.
 - **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. The wrapped `DurableAgent` uses that name when registering the agent's `@DBOS.workflow`.
@@ -159,6 +160,15 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 - `cli.py` calls `DBOS.launch()` once at module load; CLI commands build the typed input and call `await example_workflow(pipeline_input)` (wrapped with `asyncio.run` at the click boundary).
 - Call durable agents directly from workflows: `await durable_<name>_agent.run(prompt, deps=deps, usage_limits=default_agent_usage_limits())`. The agent module wraps `Agent(...)` with `DurableAgent(...)` at module load, so its `@DBOS.workflow` is registered before `DBOS.launch()`.
 
+## Agent2Agent Endpoint
+
+- `a2a.py` owns the ASGI app exposed by `{{ cookiecutter.cli_name }} serve-a2a`.
+- `serve-a2a --public-url` controls the URL advertised in the A2A agent card. Keep it aligned with the URL clients actually use, especially when not serving on `localhost:8000`.
+- Keep the server-facing orchestrator thin. Its tools should translate remote requests into typed workflow inputs, then call `example_workflow(...)`, `discover(...)`, or `plan(...)`.
+- The planning tool should accept the typed `DiscoveryResult` returned by the discovery tool so remote callers can run the phases separately without learning internal deps classes.
+- Do not expose `discovery_agent` or `planning_agent` directly until their deps and output contracts are intentionally promoted into a remote API.
+- Test the orchestrator tool and CLI server wiring without calling a live model.
+
 ## Telemetry
 
 - Telemetry is local-first. `telemetry.py` configures Logfire with `send_to_logfire=False` and exports traces only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
@@ -179,6 +189,7 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 src/{{ cookiecutter.package_name }}/
 |-- cli.py              # Click CLI entry points
 |-- config.py           # Settings, Vertex AI config, get_model(), get_flash_model()
+|-- a2a.py              # Agent2Agent workflow orchestrator endpoint
 |-- dbos_runtime.py     # DBOS setup and durable agent wrappers
 |-- telemetry.py        # Local Logfire/OpenTelemetry setup
 |-- capabilities.py     # Default context-management capabilities
@@ -195,6 +206,7 @@ src/{{ cookiecutter.package_name }}/
 ```bash
 uv run {{ cookiecutter.cli_name }} --help
 uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0"
+uv run {{ cookiecutter.cli_name }} serve-a2a --host 127.0.0.1 --port 8000
 make check
 uv run basedpyright
 uv run ruff check .

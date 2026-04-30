@@ -17,11 +17,12 @@ dependencies = [
     "dbos>=2.19.0",
     "logfire>=4.32.1",
     "opentelemetry-exporter-otlp-proto-http>=1.40.0",
-    "pydantic-ai-slim[anthropic,dbos,mcp]>=1.86.0",
+    "pydantic-ai-slim[a2a,anthropic,dbos,mcp]>=1.86.0",
     "pydantic-settings>=2.14.0",
     "pyyaml>=6.0.0",
     "rich>=15.0.0",
     "summarization-pydantic-ai>=0.1.4",
+    "uvicorn>=0.38.0",
 ]
 
 [project.scripts]
