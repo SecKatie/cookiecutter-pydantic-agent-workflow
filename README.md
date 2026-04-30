@@ -11,6 +11,7 @@ workspace-aware toolsets, and MCP integration scaffolding.
 - DBOS durable execution with local SQLite enabled by default
 - An Agent2Agent endpoint for remotely calling the full durable workflow or individual phases
 - Local Logfire/OpenTelemetry tracing with optional OTLP export
+- Pydantic Evals starter dataset for output and span-shape regression checks
 - Stable workflow IDs, atomic YAML artifact helpers, and tool side-effect profiles
 - Generated `AGENTS.md` and `CLAUDE.md` guidance for extending the scaffold correctly
 - A Click CLI, pytest suite, Ruff, and basedpyright configuration

@@ -8,6 +8,7 @@ import click
 from dbos import DBOS
 from rich.console import Console
 
+from .evals.example_workflow import run_example_eval
 from .example_workflow import ExampleWorkflowResult, example_workflow
 from .models.inputs import PipelineInput
 
@@ -56,6 +57,15 @@ async def _run_pipeline(product: str, version: str, workspace_dir: str) -> None:
         console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
     console.print("[bold green]Pipeline complete.[/bold green]")
+
+
+async def _run_evals() -> None:
+    try:
+        report = await run_example_eval(progress=False)
+    except Exception as e:
+        console.print(f"[bold red]Error:[/bold red] {e}")
+        sys.exit(1)
+    report.print(console=console, include_metadata=True)
 
 
 @cli.command()
@@ -109,3 +119,9 @@ def serve_a2a(host: str, port: int, public_url: str | None, reload: bool) -> Non
         port=port,
         reload=reload,
     )
+
+
+@cli.command()
+def evals() -> None:
+    """Run the Pydantic Evals suite."""
+    asyncio.run(_run_evals())

@@ -46,6 +46,7 @@ make lint        # Run ruff linter
 make format      # Auto-format with ruff
 make typecheck   # Run basedpyright
 make test        # Run unit tests
+make evals       # Run the Pydantic Evals suite
 make check       # Run lint + typecheck + test
 ```
 
@@ -68,6 +69,7 @@ src/{{ cookiecutter.package_name }}/
 ├── example_discover_agent.py # Discovery prompt, deps, agent, and result
 ├── example_planner_agent.py  # Planner prompt, deps, agent, and result
 ├── example_workflow.py # `example_workflow` function users customize
+├── evals/              # Pydantic Evals datasets and evaluators
 ├── agents/             # Compatibility exports for the example agents
 ├── models/             # Shared pipeline inputs and cross-agent domain models
 └── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
@@ -269,6 +271,24 @@ uv run {{ cookiecutter.cli_name }} run --product "Example" --version "1.0"
 Prompt/tool content is excluded by default. Set
 `{{ cookiecutter.package_name | upper }}_TELEMETRY_INCLUDE_CONTENT=true` only when the trace
 collector is approved for sensitive content.
+
+## Pydantic Evals
+
+Generated projects include a code-first Pydantic Evals suite for the example
+workflow. It evaluates the same durable workflow used by the CLI and checks both
+the final typed output and the trace shape emitted by the run:
+
+```bash
+uv run {{ cookiecutter.cli_name }} evals
+# or
+make evals
+```
+
+The starter dataset lives in
+`src/{{ cookiecutter.package_name }}/evals/example_workflow.py`. Extend it when
+you add agents, important tool-use requirements, or artifact contracts. Keep
+cheap deterministic evaluators close to the dataset first; add LLM-judge evals
+only for behavior that cannot be checked from typed output or spans.
 
 ## Tool Safety
 

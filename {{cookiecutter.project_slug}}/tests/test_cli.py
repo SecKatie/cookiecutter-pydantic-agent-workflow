@@ -128,3 +128,22 @@ def test_serve_a2a_uses_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert os.environ["{{ cookiecutter.package_name | upper }}_A2A_URL"] == (
         "http://localhost:9000"
     )
+
+
+def test_evals_command_prints_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeReport:
+        def print(self, **kwargs: Any) -> None:
+            assert kwargs["console"] is cli_module.console
+            assert kwargs["include_metadata"] is True
+            cli_module.console.print("Evaluation Summary: example_workflow")
+
+    async def fake_run_example_eval(*, progress: bool) -> FakeReport:
+        assert progress is False
+        return FakeReport()
+
+    monkeypatch.setattr(cli_module, "run_example_eval", fake_run_example_eval)
+
+    result = CliRunner().invoke(cli_module.cli, ["evals"])
+
+    assert result.exit_code == 0
+    assert "Evaluation Summary: example_workflow" in result.output
