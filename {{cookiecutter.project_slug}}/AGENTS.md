@@ -6,31 +6,31 @@ Pydantic AI agent pipeline. Follow these conventions when adding or modifying co
 
 - Start from the live code, not from this file alone. Inspect the current agent, workflow, toolset, and model boundaries before editing.
 - Keep changes narrow. Extend the existing pattern first, and introduce new abstractions only when a second real consumer needs them.
-- Prefer typed data flow. Use Pydantic models for inputs, handoffs, outputs, and persisted artifacts.
+- Prefer typed data flow. Use Pydantic models for inputs, handoffs, and outputs.
 - Keep side effects visible. Any repo mutation, network call, upload, issue update, or publication path needs an explicit home and test coverage.
 - Render or test the generated project before trusting template changes. The raw template contains Cookiecutter placeholders.
 
 ## Architecture
 
-- **Customize the generated behavior in `example_*.py` files**. `example_discover_agent.py`, `example_planner_agent.py`, `example_models.py`, and `example_workflow.py` are the user-facing extension surface.
+- **Customize the generated behavior in `example_*.py` files**. `example_discover_agent.py`, `example_planner_agent.py`, and `example_workflow.py` are the user-facing extension surface.
 - **Agents are module-level singletons**. In this scaffold, edit the example agents in `src/{{ cookiecutter.package_name }}/example_discover_agent.py` and `src/{{ cookiecutter.package_name }}/example_planner_agent.py`. Create `Agent(...)` instances at module scope, not inside functions.
 - **Start local, extract on second use**. If a deps dataclass, output model, helper model, or tool is only used by one example agent, define it in that agent file. Promote it into `models/` or `toolsets/` only when another workflow or framework helper needs it.
-- **Typed output for agent results**. Agents should return structured results through `output_type=...` Pydantic models. Keep deps for injected context, clients, and tool-accessible run state, not as the primary result channel.
-- **Custom workflow functions are plain async functions** in `src/{{ cookiecutter.package_name }}/example_workflow.py`. They orchestrate agents with typed inputs and outputs. Do not hide orchestration inside an agent module.
-- **The generated example is multi-agent**. `discovery_agent` produces `DiscoveryNote` models, `planning_agent` consumes them, `example_workflow.py` exposes plain custom workflow functions, and `workflows.py` wraps them inside DBOS.
+- **Typed state for agent results**. Agents should manage structured run state through Pydantic models on deps and agent-local tools. Keep final chat output for summaries, not as the primary result channel.
+- **Custom workflow behavior lives in `example_workflow`** — a `@DBOS.workflow()`-decorated function in `src/{{ cookiecutter.package_name }}/example_workflow.py`. It orchestrates agents and `@DBOS.step()` calls with typed inputs and outputs. Do not hide orchestration inside an agent module.
+- **The generated example is multi-agent**. `discovery_agent` produces `DiscoveryNote` models, `planning_agent` consumes them, and `example_workflow(pipeline_input)` orchestrates the handoff after the CLI launches DBOS.
 - **DBOS durable execution is the default**. `{{ cookiecutter.cli_name }} run` and `{{ cookiecutter.cli_name }} example` call DBOS workflows backed by local SQLite.
-- **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. `run_agent(...)` uses that name to derive the agent workflow ID.
+- **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. The wrapped `DurableAgent` uses that name when registering the agent's `@DBOS.workflow`.
 
 ## Extension Workflow
 
 When adding a new capability, follow this order:
 
 1. Decide whether the work is a new workflow function, a new agent inside the example workflow, or a tool/model extension for an existing agent.
-2. Create or update the function in `example_workflow.py` first. The control flow should be obvious.
+2. Create or update the helper async function (or the `@DBOS.workflow()`-decorated `example_workflow` itself) in `example_workflow.py` first. The control flow should be obvious.
 3. Add or update the agent singleton, deps dataclass, output model, instructions, and agent-local tools in the relevant agent file.
 4. Put cross-agent handoff models in `models/` only when another workflow or framework helper consumes them.
 5. Put reusable tools in `toolsets/` only when multiple agents need the same behavior.
-6. Run agents directly from the `@DBOS.workflow()` path through `run_agent(..., run_id=run_id)`. Put non-agent durable external work in separate `@DBOS.step()` functions.
+6. Wrap the underlying `Agent` with `DurableAgent(agent)` at the bottom of the agent module, and call it from the workflow as `await durable_<name>_agent.run(prompt, deps=deps, usage_limits=default_agent_usage_limits())`. Put non-agent durable external work in separate `@DBOS.step()` functions.
 7. Add focused tests for the new boundary: model validation, workflow orchestration, tool behavior, durable run IDs, and CLI wiring as applicable.
 8. Update `README.md`, `CLAUDE.md`, and `AGENTS.md` when the extension changes how future users should build on the project.
 
@@ -39,18 +39,12 @@ When adding a new capability, follow this order:
 Use this shape for new agents:
 
 ```python
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
 
 from ..config import get_model
-
-
-@dataclass
-class ReviewDeps:
-    product: str
-    sources: list[str]
 
 
 class ReviewFinding(BaseModel):
@@ -59,25 +53,36 @@ class ReviewFinding(BaseModel):
     severity: str
 
 
-class ReviewOutput(BaseModel):
-    findings: list[ReviewFinding] = Field(default_factory=list)
+@dataclass(kw_only=True)
+class ReviewDeps:
+    product: str
+    sources: list[str]
+    findings: list[ReviewFinding] = field(default_factory=list)
 
 
-review_agent: Agent[ReviewDeps, ReviewOutput] = Agent(
+review_agent = Agent(
     get_model(),
     name="review",
     deps_type=ReviewDeps,
-    output_type=ReviewOutput,
-    instructions="Review the provided sources and return typed findings.",
+    instructions="Review the provided sources and manage findings with tools.",
 )
 
 
 @review_agent.instructions
 def inject_context(ctx: RunContext[ReviewDeps]) -> str:
     return f"# Product: {ctx.deps.product}\n# Sources: {ctx.deps.sources}"
+
+
+@review_agent.tool
+def add_finding(ctx: RunContext[ReviewDeps], finding: ReviewFinding) -> ReviewFinding:
+    ctx.deps.findings.append(finding)
+    return finding
+
+
+durable_review_agent = DurableAgent(review_agent)
 ```
 
-Keep the prompt passed to `agent.run()` simple, for example `"Review these sources."` Static behavior belongs in `instructions=...`; runtime context belongs in `@agent.instructions`.
+Wrap the underlying `Agent` with `DurableAgent(...)` at the **bottom** of the agent module, after all `@agent.tool` and `@agent.instructions` decorators. The workflow imports the `durable_*_agent` and calls it directly: `await durable_review_agent.run("Review these sources.", deps=deps, usage_limits=default_agent_usage_limits())`. Static behavior belongs in `instructions=...`; runtime context belongs in `@agent.instructions`.
 
 ## Toolsets
 
@@ -100,7 +105,7 @@ Attach `side_effect_profile` metadata where the tool is declared:
 | If this code is... | Put it in... | Guidance |
 |--------------------|--------------|----------|
 | Used by one example agent only | `example_discover_agent.py` or `example_planner_agent.py` | Keep ownership local |
-| Used by the whole example workflow | `example_models.py` | Keep workflow-level result contracts easy to find |
+| Used by the whole example workflow | `example_workflow.py` | Keep workflow-level behavior and result contracts together |
 | Used by another workflow or framework helper | `models/` | Shared types and contracts belong here |
 | A deps-aware tool reused by multiple agents | `toolsets/` | Shared capability, no longer agent-private |
 | Deps-agnostic and broadly useful | Base `FunctionToolset[object]` | Reusable from the start |
@@ -149,16 +154,13 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 
 - Configure and launch DBOS from the runtime entry path, not at import time.
 - Keep DBOS workflow functions deterministic. Freshness checks, network calls, uploads, repo resets, file reads, and publication belong in DBOS steps or DBOSAgent-managed tool/model steps.
-- Use `dbos_runtime.run_workflow(...)` for deterministic durable run IDs and DBOS launch. Do not invent ad hoc run IDs in custom workflow functions.
-- `workflows.py` owns telemetry spans and `@DBOS.workflow()` entry points.
-- `example_workflow.py` owns plain agent orchestration helpers. Put non-agent external effects in `@DBOS.step()` functions when needed.
-- `dbos_runtime.py` owns DBOS configuration and agent wrapper registration.
-- CLI commands call workflow-specific helpers such as `run_example_pipeline_sync(...)`; keep DBOS launch and `SetWorkflowID` out of command functions.
-- Use `dbos_runtime.run_agent(...)` for agent execution. It runs through `DBOSAgent` and derives the agent workflow ID from the durable run ID and stable agent name.
+- `example_workflow.py` owns the custom `@DBOS.workflow()` function `example_workflow` and any `@DBOS.step()` helpers it calls (e.g., `persist_result`).
+- `dbos_runtime.py` configures DBOS at module load and exposes `DurableAgent` plus `default_agent_usage_limits`.
+- `cli.py` calls `DBOS.launch()` once at module load; CLI commands build the typed input and call `await example_workflow(pipeline_input)` (wrapped with `asyncio.run` at the click boundary).
+- Call durable agents directly from workflows: `await durable_<name>_agent.run(prompt, deps=deps, usage_limits=default_agent_usage_limits())`. The agent module wraps `Agent(...)` with `DurableAgent(...)` at module load, so its `@DBOS.workflow` is registered before `DBOS.launch()`.
 
-## Artifacts and Telemetry
+## Telemetry
 
-- Use `output.py` for pipeline artifacts: atomic YAML writes, Pydantic validation on load, and workflow prerequisite checks.
 - Telemetry is local-first. `telemetry.py` configures Logfire with `send_to_logfire=False` and exports traces only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - Prompt/tool content is excluded from telemetry unless `{{ cookiecutter.package_name | upper }}_TELEMETRY_INCLUDE_CONTENT=true`.
 
@@ -178,18 +180,14 @@ src/{{ cookiecutter.package_name }}/
 |-- cli.py              # Click CLI entry points
 |-- config.py           # Settings, Vertex AI config, get_model(), get_flash_model()
 |-- dbos_runtime.py     # DBOS setup and durable agent wrappers
-|-- workflows.py        # Durable wrapper around the editable workflow
 |-- telemetry.py        # Local Logfire/OpenTelemetry setup
-|-- output.py           # Atomic YAML artifacts and prerequisite checks
 |-- capabilities.py     # Default context-management capabilities
 |-- example_discover_agent.py # Discovery prompt, deps, agent, and output
 |-- example_planner_agent.py  # Planner prompt, deps, agent, and output
-|-- example_models.py   # Example workflow result model
-|-- example_workflow.py # Example workflow functions users customize
+|-- example_workflow.py # `example_workflow` function users customize
 |-- agents/             # Compatibility exports for the example agents
 |-- models/             # Shared pipeline inputs and cross-agent domain models
-|-- toolsets/           # Browsing, repo, shared, and MCP toolsets
-`-- stages/             # Compatibility exports for workflow helpers
+`-- toolsets/           # Browsing, repo, shared, and MCP toolsets
 ```
 
 ## Commands

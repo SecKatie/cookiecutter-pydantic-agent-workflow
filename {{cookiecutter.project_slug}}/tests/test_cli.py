@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from click.testing import CliRunner
 
 from {{ cookiecutter.package_name }} import cli as cli_module
-from {{ cookiecutter.package_name }}.example_models import ExampleWorkflowResult
 from {{ cookiecutter.package_name }}.example_planner_agent import PlanItem
+from {{ cookiecutter.package_name }}.example_workflow import ExampleWorkflowResult
 
 
 def _result() -> ExampleWorkflowResult:
@@ -13,33 +15,20 @@ def _result() -> ExampleWorkflowResult:
         plan_items={
             "plan-auth": PlanItem(
                 id="plan-auth",
-                title="Ship auth migration plan",
-                description="Define rollout steps and owners.",
-                priority="p1",
-                owner="Platform",
-                source_note_ids=["scope-auth"],
+                plan="Ship auth migration plan.",
             )
         }
     )
 
 
 def test_run_uses_durable_workflow_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run_example_pipeline_sync(
-        product: str,
-        version: str,
-        *,
-        workspace_dir: str = ".",
-    ) -> tuple[str, ExampleWorkflowResult]:
-        assert product == "Example"
-        assert version == "1.0"
-        assert workspace_dir == "."
-        return "{{ cookiecutter.cli_name }}:Example:1.0:abc123", _result()
+    async def fake_example_workflow(pipeline_input: Any) -> ExampleWorkflowResult:
+        assert pipeline_input.product == "Example"
+        assert pipeline_input.version == "1.0"
+        assert pipeline_input.workspace_dir == "."
+        return _result()
 
-    monkeypatch.setattr(
-        cli_module,
-        "run_example_pipeline_sync",
-        fake_run_example_pipeline_sync,
-    )
+    monkeypatch.setattr(cli_module, "example_workflow", fake_example_workflow)
 
     result = CliRunner().invoke(
         cli_module.cli,
@@ -47,26 +36,17 @@ def test_run_uses_durable_workflow_by_default(monkeypatch: pytest.MonkeyPatch) -
     )
 
     assert result.exit_code == 0
-    assert "{{ cookiecutter.cli_name }}:Example:1.0:" in result.output
+    assert "Pipeline complete." in result.output
 
 
 def test_example_uses_durable_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run_example_pipeline_sync(
-        product: str,
-        version: str,
-        *,
-        workspace_dir: str = ".",
-    ) -> tuple[str, ExampleWorkflowResult]:
-        assert product == "Example"
-        assert version == "1.0"
-        assert workspace_dir == "."
-        return "{{ cookiecutter.cli_name }}:Example:1.0:abc123", _result()
+    async def fake_example_workflow(pipeline_input: Any) -> ExampleWorkflowResult:
+        assert pipeline_input.product == "Example"
+        assert pipeline_input.version == "1.0"
+        assert pipeline_input.workspace_dir == "."
+        return _result()
 
-    monkeypatch.setattr(
-        cli_module,
-        "run_example_pipeline_sync",
-        fake_run_example_pipeline_sync,
-    )
+    monkeypatch.setattr(cli_module, "example_workflow", fake_example_workflow)
 
     result = CliRunner().invoke(
         cli_module.cli,
@@ -74,7 +54,7 @@ def test_example_uses_durable_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     assert result.exit_code == 0
-    assert "{{ cookiecutter.cli_name }}:Example:1.0:" in result.output
+    assert "Example workflow complete." in result.output
 
 
 def test_run_rejects_no_durable_flag() -> None:

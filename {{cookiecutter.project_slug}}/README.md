@@ -31,7 +31,7 @@ Configuration is managed via environment variables (or a `.env` file). See `.env
 | `{{ cookiecutter.package_name | upper }}_VERTEX_REGION` | Vertex AI region | `global` |
 | `{{ cookiecutter.package_name | upper }}_APP_DIR` | Data directory | `~/.{{ cookiecutter.package_name }}` |
 | `{{ cookiecutter.package_name | upper }}_DBOS_DATABASE_PATH` | DBOS SQLite database path | `{{ cookiecutter.package_name | upper }}_APP_DIR/dbos.sqlite` |
-| `{{ cookiecutter.package_name | upper }}_DBOS_RUN_ADMIN_SERVER` | Start DBOS admin server | `true` |
+| `{{ cookiecutter.package_name | upper }}_DBOS_RUN_ADMIN_SERVER` | Start DBOS admin server | `false` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional local OTLP trace endpoint | — |
 | `OTEL_SERVICE_NAME` | OpenTelemetry service name | `{{ cookiecutter.project_slug }}-local` |
 | `{{ cookiecutter.package_name | upper }}_TELEMETRY_INCLUDE_CONTENT` | Include prompt/tool content in telemetry | `false` |
@@ -49,7 +49,7 @@ make check       # Run lint + typecheck + test
 ## Extension Guidance
 
 Generated projects include `AGENTS.md` and `CLAUDE.md` with the same coding-agent
-guidance. Start there when adding agents, workflow functions, toolsets, durable workflows,
+guidance. Start there when adding agents, workflow functions, toolsets, durable execution,
 or artifact contracts.
 
 ## Project Structure
@@ -59,18 +59,14 @@ src/{{ cookiecutter.package_name }}/
 ├── cli.py              # Click CLI entry points
 ├── config.py           # Vertex AI settings and model configuration
 ├── dbos_runtime.py     # DBOS setup and durable agent wrappers
-├── workflows.py        # Durable wrapper around the editable workflow
 ├── telemetry.py        # Local Logfire/OpenTelemetry setup
-├── output.py           # Atomic YAML artifacts and prereq validation
 ├── capabilities.py     # Context management
-├── example_discover_agent.py # Discovery prompt, deps, agent, and output
-├── example_planner_agent.py  # Planner prompt, deps, agent, and output
-├── example_models.py   # Example workflow result model
-├── example_workflow.py # Example workflow functions users customize
+├── example_discover_agent.py # Discovery prompt, deps, agent, and result
+├── example_planner_agent.py  # Planner prompt, deps, agent, and result
+├── example_workflow.py # `example_workflow` function users customize
 ├── agents/             # Compatibility exports for the example agents
 ├── models/             # Shared pipeline inputs and cross-agent domain models
-├── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
-└── stages/             # Compatibility exports for workflow helpers
+└── toolsets/           # Base and shared FunctionToolsets plus MCP wrappers
 ```
 
 ## Example Workflow
@@ -78,31 +74,30 @@ src/{{ cookiecutter.package_name }}/
 The files you are expected to edit are centralized at the package root:
 
 ```text
-example_models.py              # Workflow result model
-example_discover_agent.py      # Discovery prompt, deps, agent, and output
-example_planner_agent.py       # Planner prompt, deps, agent, and output
-example_workflow.py            # Custom workflow functions and agent handoffs
+example_discover_agent.py      # Discovery prompt, deps, agent, and result
+example_planner_agent.py       # Planner prompt, deps, agent, and result
+example_workflow.py            # `example_workflow` function, result, and agent handoffs
 ```
 
 Framework plumbing stays outside those files:
 
-- `workflows.py` wraps the custom workflow with DBOS durable execution and telemetry.
-- `dbos_runtime.py` configures DBOS, derives durable IDs, and exposes `run_agent(...)`.
-- `telemetry.py`, `output.py`, and `toolsets/` provide reusable framework helpers.
+- `cli.py` launches DBOS at module load and invokes `example_workflow(...)` directly.
+- `dbos_runtime.py` configures DBOS at module load and exposes `DurableAgent` plus `default_agent_usage_limits`.
+- `telemetry.py` and `toolsets/` provide reusable framework helpers.
 
-The generated example is intentionally multi-agent and demonstrates the core
-typed-output rules in real code:
+The generated example is intentionally multi-agent and demonstrates typed,
+tool-managed handoffs in real code:
 
-- `DiscoveryDeps`, `DiscoveryNote`, and `DiscoveryOutput` live in
+- `DiscoveryDeps`, `DiscoveryNote`, and `DiscoveryResult` live in
   `example_discover_agent.py` beside the discovery prompt and agent.
-- `PlanningDeps`, `PlanItem`, and `PlanningOutput` live in
-  `example_planner_agent.py` beside the planner prompt, validator, and agent.
-- `DiscoveryOutput` and `PlanningOutput` are typed `output_type` models, so
-  agent results are returned explicitly instead of being inferred from mutable
-  deps.
-- `discover(...)`, `plan(...)`, `build_result(...)`, and
-  `run_custom_workflow(...)` in `example_workflow.py` are the functions to
-  replace when making the template do your real work.
+- `PlanningDeps`, `PlanItem`, and `PlanningResult` live in
+  `example_planner_agent.py` beside the planner prompt, tools, and agent.
+- Discovery and planning agents manage their handoff lists through agent-local
+  tools. Each deps object carries the required inputs plus a `result` object
+  that those CRUD tools build progressively.
+- The `discover(...)` and `plan(...)` async helpers and the `@DBOS.workflow()`
+  function `example_workflow(...)` in `example_workflow.py` are the entry points
+  to replace when making the template do your real work.
 
 ## Workspace-Aware Toolsets
 
@@ -210,12 +205,10 @@ filing_agent = Agent(
 `run` and `example` use DBOS. DBOS stores workflow state in local SQLite under
 `{{ cookiecutter.package_name | upper }}_APP_DIR`.
 
-- `dbos_runtime.py` configures DBOS once and wraps module-level agents with `DBOSAgent`.
-- `dbos_runtime.run_workflow(...)` owns deterministic workflow IDs and DBOS launch.
-- `workflows.py` owns telemetry spans and `@DBOS.workflow()` entry points.
-- `example_workflow.py` owns the plain custom workflow functions that call agents through `run_agent(...)`.
-- CLI commands call workflow-specific helpers such as `run_example_pipeline_sync(...)`; DBOS launch and workflow IDs stay out of the command function.
-- `dbos_runtime.run_agent(..., run_id=...)` runs through `DBOSAgent`, derives a durable agent workflow ID from the run ID and stable agent name, and returns the typed agent output.
+- `dbos_runtime.py` configures DBOS at module load so `DurableAgent` wrapping in agent modules registers each agent's `@DBOS.workflow` before launch.
+- `example_workflow.py` owns the `@DBOS.workflow()` function `example_workflow` and any `@DBOS.step()` helpers (e.g., `persist_result`). The workflow body calls `durable_*_agent.run(...)` directly.
+- CLI commands build the typed input and then call `await example_workflow(pipeline_input)` (wrapped with `asyncio.run` at the click boundary); `cli.py` has already called `DBOS.launch()`.
+- Each agent module wraps its `Agent` with `DurableAgent(...)` at the bottom of the file. The workflow imports the `durable_*_agent` symbol for runtime calls.
 
 When adding non-agent external effects, put them behind DBOS steps and keep
 workflow functions deterministic.
@@ -236,11 +229,11 @@ Prompt/tool content is excluded by default. Set
 `{{ cookiecutter.package_name | upper }}_TELEMETRY_INCLUDE_CONTENT=true` only when the trace
 collector is approved for sensitive content.
 
-## Artifacts and Tool Safety
+## Tool Safety
 
-Use `output.py` for durable-compatible YAML artifacts. It writes atomically,
-loads through Pydantic validation, and gives workflow functions a consistent
-prerequisite check before reading prior outputs.
+DBOS stores durable workflow state for the generated example. Keep example
+handoffs in typed Pydantic models unless your workflow has a real external
+artifact to publish.
 
 Attach `side_effect_profile` metadata where the tool is declared:
 
@@ -253,20 +246,20 @@ Attach `side_effect_profile` metadata where the tool is declared:
 Start local. Extract on second use.
 
 1. Add or update the agent singleton in `example_discover_agent.py` or `example_planner_agent.py`.
-2. Put that agent's deps dataclass and output model in the same agent file.
+2. Put that agent's deps dataclass and result model in the same agent file.
 3. Keep helper models local too, unless another agent or workflow function consumes them.
 4. Promote types into `models/` only when they become shared framework contracts.
 5. Promote tools into `toolsets/` only when another agent reuses them.
 6. Keep `toolsets/` for base tools (`FunctionToolset[object]`) and genuinely shared toolsets.
-7. Orchestrate agent handoffs in `example_workflow.py`; the CLI already runs through `workflows.py`.
-8. Call agents directly from the custom workflow path with `run_agent(...)`. Use `@DBOS.step()` in framework plumbing for non-agent external effects.
+7. Orchestrate agent handoffs inside the `@DBOS.workflow()` function `example_workflow(...)`; the CLI launches DBOS before calling it.
+8. Call durable agents directly from the workflow: `await durable_<name>_agent.run(prompt, deps=deps, usage_limits=default_agent_usage_limits())`. Use `@DBOS.step()` for non-agent external effects.
 
 ## Extraction Guide
 
 | If this code is... | Keep it in... | Why |
 |--------------------|---------------|-----|
 | Used by one example agent only | `example_discover_agent.py` or `example_planner_agent.py` | Preserve ownership and local context |
-| Used by the whole example workflow | `example_models.py` | Keep workflow-level result contracts easy to find |
+| Used by the whole example workflow | `example_workflow.py` | Keep workflow-level behavior and result contracts together |
 | Used by another workflow or framework helper | `models/` | It is now a shared contract |
 | A deps-aware tool reused by multiple agents | `toolsets/` | It is now a shared capability |
 | Deps-agnostic and broadly useful | Base `FunctionToolset[object]` | Any agent can use it safely |
