@@ -129,3 +129,24 @@ def telemetry_span(
         **span_attributes,  # pyright: ignore[reportArgumentType]
     ):
         yield
+
+
+@contextmanager
+def dbos_telemetry_span(
+    workflow_id: str,
+    message_template: str,
+    *,
+    correlation: TelemetryCorrelation | None = None,
+    span_name: str | None = None,
+    **attributes: object,
+) -> Generator[None, None, None]:
+    """Assign a DBOS workflow id and emit a correlated telemetry span."""
+    from dbos import SetWorkflowID
+
+    with SetWorkflowID(workflow_id), telemetry_span(
+        message_template,
+        correlation=correlation,
+        span_name=span_name,
+        **attributes,
+    ):
+        yield

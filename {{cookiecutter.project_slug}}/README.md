@@ -58,8 +58,8 @@ or artifact contracts.
 src/{{ cookiecutter.package_name }}/
 ├── cli.py              # Click CLI entry points
 ├── config.py           # Vertex AI settings and model configuration
-├── durable_runtime.py  # DBOS setup, durable workflow, and agent wrappers
-├── workflow_ids.py     # Stable run, stage, and agent workflow IDs
+├── dbos_runtime.py     # DBOS setup and durable agent wrappers
+├── workflows.py        # Serializable DBOS workflow entry points
 ├── telemetry.py        # Local Logfire/OpenTelemetry setup
 ├── output.py           # Atomic YAML artifacts and prereq validation
 ├── capabilities.py     # Context management
@@ -196,10 +196,10 @@ filing_agent = Agent(
 `run` and `example` use DBOS. DBOS stores workflow state in local SQLite under
 `{{ cookiecutter.package_name | upper }}_APP_DIR`.
 
-- `durable_runtime.py` configures DBOS once, owns the serializable workflow entry point, and wraps module-level agents with `DBOSAgent`.
+- `dbos_runtime.py` configures DBOS once and wraps module-level agents with `DBOSAgent`.
+- `workflows.py` owns serializable workflow request/result models, decorated workflow entry points, and deterministic run IDs.
 - CLI commands launch DBOS, assign a deterministic workflow id, and call the decorated workflow directly.
-- `workflow_ids.py` derives deterministic run, stage, and agent workflow IDs from stable inputs.
-- `durable_runtime.run_dbos_agent(..., workflow_id=...)` uses DBOS for agent execution and returns the agent's typed output.
+- `dbos_runtime.run_dbos_agent(..., run_id=...)` derives the agent workflow ID from the durable run ID and the agent's stable name, then returns the agent's typed output.
 
 When adding real external effects, put them behind DBOS steps and keep workflow
 functions deterministic.
@@ -243,7 +243,7 @@ Start local. Extract on second use.
 5. Promote tools into `toolsets/` only when another agent reuses them.
 6. Keep `toolsets/` for base tools (`FunctionToolset[object]`) and genuinely shared toolsets.
 7. Orchestrate agent handoffs in `stages/`, then wire the stage into `cli.py`.
-8. Give durable agents stable `name=` values and pass `workflow_id` through `run_dbos_agent`.
+8. Give durable agents stable `name=` values and pass the durable `run_id` through `run_dbos_agent`.
 
 ## Extraction Guide
 

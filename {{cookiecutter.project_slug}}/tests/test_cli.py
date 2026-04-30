@@ -6,11 +6,11 @@ import pytest
 from click.testing import CliRunner
 
 from {{ cookiecutter.package_name }} import cli as cli_module
-from {{ cookiecutter.package_name }}.durable_runtime import (
+from {{ cookiecutter.package_name }}.models.example_workflow import ExampleWorkflowResult, PlanItem
+from {{ cookiecutter.package_name }}.workflows import (
     DurableRunRequest,
     DurableRunResult,
 )
-from {{ cookiecutter.package_name }}.models.example_workflow import ExampleWorkflowResult, PlanItem
 
 
 def _result() -> ExampleWorkflowResult:

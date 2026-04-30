@@ -4,10 +4,9 @@ from pydantic_ai.usage import UsageLimits
 
 from ..agents.discovery_agent import DiscoveryDeps, discovery_agent
 from ..agents.planning_agent import PlanningDeps, planning_agent
-from ..durable_runtime import run_dbos_agent
+from ..dbos_runtime import run_dbos_agent
 from ..models.example_workflow import ExampleWorkflowResult
 from ..models.inputs import PipelineInput
-from ..workflow_ids import agent_workflow_id
 
 
 async def run_example(
@@ -24,7 +23,7 @@ async def run_example(
         ),
         "Create a concrete discovery handoff for a downstream planning agent.",
         usage_limits=UsageLimits(request_limit=75),
-        workflow_id=agent_workflow_id(durable_run_id, "example-discovery"),
+        run_id=durable_run_id,
     )
     discovery_notes = {note.id: note for note in discovery_output.notes}
 
@@ -36,7 +35,7 @@ async def run_example(
         ),
         "Turn the discovery notes into a concrete execution plan.",
         usage_limits=UsageLimits(request_limit=75),
-        workflow_id=agent_workflow_id(durable_run_id, "example-planning"),
+        run_id=durable_run_id,
     )
     plan_items = {item.id: item for item in planning_output.plan_items}
 

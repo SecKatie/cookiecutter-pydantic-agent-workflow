@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 from {{ cookiecutter.package_name }}.config import Settings
-from {{ cookiecutter.package_name }}.durable_runtime import (
+from {{ cookiecutter.package_name }}.dbos_runtime import (
     dbos_config,
     dbos_database_url,
 )
@@ -30,14 +31,14 @@ def test_dbos_database_url_uses_local_sqlite_path(tmp_path: Path) -> None:
 
 
 def test_runtime_wraps_agents_by_stable_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    from {{ cookiecutter.package_name }} import durable_runtime
+    from {{ cookiecutter.package_name }} import dbos_runtime
 
-    monkeypatch.setattr(durable_runtime, "DBOSAgent", FakeDBOSAgent)
-    durable_runtime.reset_dbos_for_tests()
+    monkeypatch.setattr(dbos_runtime, "DBOSAgent", FakeDBOSAgent)
+    dbos_runtime.reset_dbos_for_tests()
     agent = SimpleNamespace(name="example-agent")
 
-    first = durable_runtime.get_dbos_agent(cast(Any, agent))
-    second = durable_runtime.get_dbos_agent(cast(Any, agent))
+    first = dbos_runtime.get_dbos_agent(cast(Any, agent))
+    second = dbos_runtime.get_dbos_agent(cast(Any, agent))
 
     assert first is second
     assert isinstance(first, FakeDBOSAgent)
@@ -45,9 +46,43 @@ def test_runtime_wraps_agents_by_stable_name(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_runtime_requires_stable_agent_name() -> None:
-    from {{ cookiecutter.package_name }} import durable_runtime
+    from {{ cookiecutter.package_name }} import dbos_runtime
 
     agent = SimpleNamespace(name="")
 
     with pytest.raises(ValueError, match="stable non-empty name"):
-        durable_runtime.get_dbos_agent(cast(Any, agent))
+        dbos_runtime.get_dbos_agent(cast(Any, agent))
+
+
+async def test_run_dbos_agent_derives_workflow_id_from_run_and_agent_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from {{ cookiecutter.package_name }} import dbos_runtime
+
+    captured: dict[str, str] = {}
+
+    class FakeRunner:
+        async def run(self, prompt: str, **kwargs: object) -> SimpleNamespace:
+            assert prompt == "prompt"
+            assert kwargs["deps"] == "deps"
+            return SimpleNamespace(output="done")
+
+    @contextmanager
+    def fake_span(workflow_id: str, *args: object, **kwargs: object):
+        captured["workflow_id"] = workflow_id
+        yield
+
+    monkeypatch.setattr(dbos_runtime, "get_dbos_agent", lambda agent: FakeRunner())
+    monkeypatch.setattr(dbos_runtime, "dbos_telemetry_span", fake_span)
+    agent = SimpleNamespace(name="example-discovery")
+
+    output = await dbos_runtime.run_dbos_agent(
+        cast(Any, agent),
+        "deps",
+        "prompt",
+        run_id="run-123",
+        label="retry",
+    )
+
+    assert output == "done"
+    assert captured["workflow_id"] == "run-123:agent:example-discovery:retry"

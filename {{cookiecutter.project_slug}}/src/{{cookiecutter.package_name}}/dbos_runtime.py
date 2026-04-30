@@ -2,23 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, TypeVar
+from typing import Any, TypeVar
 
-from dbos import DBOS, DBOSConfig, SetWorkflowID
-from pydantic import BaseModel, ConfigDict, Field
+from dbos import DBOS, DBOSConfig
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.dbos import DBOSAgent
 
 from .config import Settings, get_settings
-from .models.example_workflow import ExampleWorkflowResult
-from .models.inputs import PipelineInput
 from .telemetry import (
     TelemetryCorrelation,
     configure_telemetry,
+    dbos_telemetry_span,
     reset_telemetry_for_tests,
-    telemetry_span,
 )
-from .workflow_ids import run_key
 
 DBOS_APPLICATION_NAME = "{{ cookiecutter.project_slug }}"
 TDeps = TypeVar("TDeps")
@@ -79,10 +75,20 @@ def reset_dbos_for_tests() -> None:
     reset_telemetry_for_tests()
 
 
-def get_dbos_agent(agent: Agent[Any, Any]) -> DBOSAgent[Any, Any]:
+def _stable_agent_name(agent: Agent[Any, Any]) -> str:
     name = agent.name
     if not name:
         raise ValueError("Durable agents must have a stable non-empty name.")
+    return name
+
+
+def _agent_workflow_id(run_id: str, agent_name: str, *, label: str = "") -> str:
+    label_suffix = f":{label}" if label else ""
+    return f"{run_id}:agent:{agent_name}{label_suffix}"
+
+
+def get_dbos_agent(agent: Agent[Any, Any]) -> DBOSAgent[Any, Any]:
+    name = _stable_agent_name(agent)
     wrapper = _agent_wrappers.get(name)
     if wrapper is None:
         wrapper = DBOSAgent(
@@ -109,15 +115,15 @@ async def run_dbos_agent(
     deps: TDeps,
     prompt: str,
     *,
+    run_id: str,
     usage_limits: Any = None,
-    workflow_id: str,
+    label: str = "",
 ) -> TOutput:
     dbos_agent = get_dbos_agent(agent)
-    agent_name = agent.name
-    if not agent_name:
-        raise ValueError("Durable agents must have a stable non-empty name.")
-    run_id = workflow_id.partition(":agent:")[0]
-    with SetWorkflowID(workflow_id), telemetry_span(
+    agent_name = _stable_agent_name(agent)
+    workflow_id = _agent_workflow_id(run_id, agent_name, label=label)
+    with dbos_telemetry_span(
+        workflow_id,
         f"{agent_name}.run",
         span_name=f"{agent_name}.run",
         correlation=TelemetryCorrelation(
@@ -129,46 +135,3 @@ async def run_dbos_agent(
     ):
         result = await dbos_agent.run(prompt, deps=deps, usage_limits=usage_limits)
     return result.output
-
-
-class DurableRunRequest(BaseModel):
-    """Serializable input for one durable generated-project run."""
-
-    pipeline_input: PipelineInput
-    options: dict[str, object] = Field(default_factory=dict)
-    freshness: dict[str, object] = Field(default_factory=dict)
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-
-class DurableRunResult(BaseModel):
-    """Summary returned by the durable example workflow."""
-
-    run_id: str
-    result: ExampleWorkflowResult
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-
-def durable_run_id(request: DurableRunRequest) -> str:
-    subject = f"{request.pipeline_input.product}:{request.pipeline_input.version}"
-    return run_key(subject, options=request.options, freshness=request.freshness)
-
-
-@DBOS.workflow(name="{{ cookiecutter.cli_name }}-run-example")
-async def run_example_workflow(request: DurableRunRequest) -> DurableRunResult:
-    from .stages.example import run_example
-
-    run_id = durable_run_id(request)
-    with telemetry_span(
-        "{{ cookiecutter.cli_name }} workflow {stage}",
-        span_name="{{ cookiecutter.cli_name }}.workflow.run",
-        correlation=TelemetryCorrelation(
-            run_id=run_id,
-            stage="run",
-            dbos_workflow_id=run_id,
-        ),
-        stage="run",
-    ):
-        result = await run_example(request.pipeline_input, durable_run_id=run_id)
-    return DurableRunResult(run_id=run_id, result=result)

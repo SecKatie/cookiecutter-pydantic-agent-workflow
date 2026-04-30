@@ -162,10 +162,10 @@ async def test_example_workflow_integration() -> None:
 
     Requires API credentials. Run with: pytest -m integration
     """
-    from {{ cookiecutter.package_name }}.durable_runtime import (
+    from {{ cookiecutter.package_name }}.dbos_runtime import launch_dbos
+    from {{ cookiecutter.package_name }}.workflows import (
         DurableRunRequest,
         durable_run_id,
-        launch_dbos,
         run_example_workflow,
     )
 

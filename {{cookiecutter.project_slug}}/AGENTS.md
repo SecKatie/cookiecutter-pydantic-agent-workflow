@@ -18,7 +18,7 @@ Pydantic AI agent pipeline. Follow these conventions when adding or modifying co
 - **Stages are plain async functions** in `src/{{ cookiecutter.package_name }}/stages/`. Stages orchestrate agents and external steps with typed inputs and outputs. Do not hide orchestration inside an agent module.
 - **The generated example is multi-agent**. `discovery_agent` produces shared `DiscoveryNote` models, `planning_agent` consumes them, and `stages/example.py` orchestrates the handoff with `run_dbos_agent(...)`.
 - **DBOS durable execution is the default**. `{{ cookiecutter.cli_name }} run` and `{{ cookiecutter.cli_name }} example` call DBOS workflows backed by local SQLite.
-- **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. Use that same name in `agent_workflow_id(...)`.
+- **Stable agent names are required for durability**. Durable agents must have a stable non-empty `name=` in their `Agent(...)` constructor. `run_dbos_agent(...)` uses that name to derive the agent workflow ID.
 
 ## Extension Workflow
 
@@ -29,8 +29,8 @@ When adding a new capability, follow this order:
 3. Add the agent module with its agent singleton, deps dataclass, output model, instructions, and agent-local tools.
 4. Put cross-agent handoff models in `models/` only when another agent or stage consumes them.
 5. Put reusable tools in `toolsets/` only when multiple agents need the same behavior.
-6. Run agents through `run_dbos_agent(..., workflow_id=agent_workflow_id(...))`.
-7. Add focused tests for the new boundary: model validation, stage orchestration, tool behavior, workflow IDs, and CLI wiring as applicable.
+6. Run agents through `run_dbos_agent(..., run_id=durable_run_id)`.
+7. Add focused tests for the new boundary: model validation, stage orchestration, tool behavior, durable run IDs, and CLI wiring as applicable.
 8. Update `README.md`, `CLAUDE.md`, and `AGENTS.md` when the extension changes how future users should build on the project.
 
 ## Agent Pattern
@@ -147,10 +147,11 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 
 - Configure and launch DBOS from the runtime entry path, not at import time.
 - Keep DBOS workflow functions deterministic. Freshness checks, network calls, uploads, repo resets, file reads, and publication belong in DBOS steps or DBOSAgent-managed tool/model steps.
-- Use `workflow_ids.py` to derive run, stage, and agent workflow IDs from stable inputs. Do not invent ad hoc IDs in stages.
-- `durable_runtime.py` owns DBOS configuration, serializable request/result models, workflow entry points, and agent wrapper registration.
+- Use `workflows.py` to derive deterministic durable run IDs from stable inputs. Do not invent ad hoc run IDs in stages.
+- `workflows.py` owns serializable request/result models and workflow entry points.
+- `dbos_runtime.py` owns DBOS configuration and agent wrapper registration.
 - CLI commands launch DBOS, assign deterministic workflow IDs, and call decorated workflow functions directly.
-- Use `durable_runtime.run_dbos_agent(...)` for agent execution. It runs through `DBOSAgent` and requires a stable workflow ID from `workflow_ids.py`.
+- Use `dbos_runtime.run_dbos_agent(...)` for agent execution. It runs through `DBOSAgent` and derives the agent workflow ID from the durable run ID and stable agent name.
 
 ## Artifacts and Telemetry
 
@@ -173,8 +174,8 @@ Keep `ResearchDeps` local unless another consumer needs that exact deps shape.
 src/{{ cookiecutter.package_name }}/
 |-- cli.py              # Click CLI, one subcommand per stage plus `run`
 |-- config.py           # Settings, Vertex AI config, get_model(), get_flash_model()
-|-- durable_runtime.py  # DBOS setup, workflow entry point, and durable agent wrappers
-|-- workflow_ids.py     # Stable run, stage, and agent workflow IDs
+|-- dbos_runtime.py     # DBOS setup and durable agent wrappers
+|-- workflows.py        # Serializable DBOS workflow entry points
 |-- telemetry.py        # Local Logfire/OpenTelemetry setup
 |-- output.py           # Atomic YAML artifacts and prerequisite checks
 |-- capabilities.py     # Default context-management capabilities

@@ -7,14 +7,14 @@ import click
 from dbos import SetWorkflowID
 from rich.console import Console
 
-from .durable_runtime import (
-    DurableRunRequest,
-    durable_run_id,
-    launch_dbos,
-    run_example_workflow,
-)
+from .dbos_runtime import launch_dbos
 from .models.example_workflow import ExampleWorkflowResult
 from .models.inputs import PipelineInput
+from .workflows import (
+    DurableRunRequest,
+    durable_run_id,
+    run_example_workflow,
+)
 
 console = Console()
 
